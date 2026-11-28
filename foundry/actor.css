@@ -1,6 +1,7 @@
-/* The blueprint tab sits on the Mongoose actor sheet. Match its panels, titles, and type. */
+/* The shipyard window hosts the design editor. Match Mongoose panels, titles, and type. */
 
-.window-app.mgt2 .blueprint-mount {
+.window-app.mgt2 .blueprint-mount ,
+.traveler-blueprint-app .blueprint-mount {
   --bg: transparent;
   --panel: #c5c3b4;
   --panel-2: #b7b5a6;
@@ -23,13 +24,17 @@
 }
 
 .window-app.mgt2 .blueprint-mount h1,
+.traveler-blueprint-app .blueprint-mount h1,
 .window-app.mgt2 .blueprint-mount h2,
-.window-app.mgt2 .blueprint-mount details.panel > summary {
+.traveler-blueprint-app .blueprint-mount h2,
+.window-app.mgt2 .blueprint-mount details.panel > summary ,
+.traveler-blueprint-app .blueprint-mount details.panel > summary {
   font-family: "Roboto", sans-serif;
   color: #1a1a1a;
 }
 
-.window-app.mgt2 .blueprint-mount .panel {
+.window-app.mgt2 .blueprint-mount .panel ,
+.traveler-blueprint-app .blueprint-mount .panel {
   background: var(--panel-bg, #c5c3b4e0);
   color: #1a1a1a;
   border: 2px solid var(--title-bg, #f1511b);
@@ -37,7 +42,8 @@
   box-shadow: 3px 3px 3px #202020;
 }
 
-.window-app.mgt2 .blueprint-mount details.panel > summary {
+.window-app.mgt2 .blueprint-mount details.panel > summary ,
+.traveler-blueprint-app .blueprint-mount details.panel > summary {
   background: var(--title-bg, #f1511b);
   color: white;
   font-size: 0.95rem;
@@ -48,23 +54,30 @@
   border-radius: 3px 3px 0 0;
 }
 
-.window-app.mgt2 .blueprint-mount details.panel > summary::marker {
+.window-app.mgt2 .blueprint-mount details.panel > summary::marker ,
+.traveler-blueprint-app .blueprint-mount details.panel > summary::marker {
   color: white;
 }
 
-.window-app.mgt2 .blueprint-mount details.panel > summary .section-values {
+.window-app.mgt2 .blueprint-mount details.panel > summary .section-values ,
+.traveler-blueprint-app .blueprint-mount details.panel > summary .section-values {
   color: white;
 }
 
-.window-app.mgt2 .blueprint-mount .ship-title h2 {
-  color: var(--title-bg, #f1511b);
+.window-app.mgt2 .blueprint-mount .ship-title h2 ,
+.traveler-blueprint-app .blueprint-mount .ship-title h2 {
+  color: black;
   font-size: 1.25rem;
 }
 
 .window-app.mgt2 .blueprint-mount input,
+.traveler-blueprint-app .blueprint-mount input,
 .window-app.mgt2 .blueprint-mount select,
+.traveler-blueprint-app .blueprint-mount select,
 .window-app.mgt2 .blueprint-mount textarea,
-.window-app.mgt2 .blueprint-mount .design-description textarea {
+.traveler-blueprint-app .blueprint-mount textarea,
+.window-app.mgt2 .blueprint-mount .design-description textarea ,
+.traveler-blueprint-app .blueprint-mount .design-description textarea {
   background: rgba(255, 255, 255, 0.72);
   color: #1a1a1a;
   border: 1px solid #8a887c;
@@ -72,7 +85,8 @@
   min-height: 1.5rem;
 }
 
-.window-app.mgt2 .blueprint-mount input[type="checkbox"] {
+.window-app.mgt2 .blueprint-mount input[type="checkbox"] ,
+.traveler-blueprint-app .blueprint-mount input[type="checkbox"] {
   accent-color: var(--title-bg, #f1511b);
   min-height: 0;
   width: auto;
@@ -80,7 +94,9 @@
 }
 
 .window-app.mgt2 .blueprint-mount button,
-.window-app.mgt2 .blueprint-mount label.file-button {
+.traveler-blueprint-app .blueprint-mount button,
+.window-app.mgt2 .blueprint-mount label.file-button ,
+.traveler-blueprint-app .blueprint-mount label.file-button {
   background: #f4f1e8;
   color: #1a1a1a;
   border: 1px solid var(--title-bg, #f1511b);
@@ -89,15 +105,20 @@
 }
 
 .window-app.mgt2 .blueprint-mount button:hover,
-.window-app.mgt2 .blueprint-mount label.file-button:hover {
+.traveler-blueprint-app .blueprint-mount button:hover,
+.window-app.mgt2 .blueprint-mount label.file-button:hover ,
+.traveler-blueprint-app .blueprint-mount label.file-button:hover {
   background: var(--title-bg, #f1511b);
   color: white;
   border-color: var(--title-bg, #f1511b);
 }
 
 .window-app.mgt2 .blueprint-mount button.edit-field,
+.traveler-blueprint-app .blueprint-mount button.edit-field,
 .window-app.mgt2 .blueprint-mount button.description-toggle,
-.window-app.mgt2 .blueprint-mount button.sheet-view-link {
+.traveler-blueprint-app .blueprint-mount button.description-toggle,
+.window-app.mgt2 .blueprint-mount button.sheet-view-link ,
+.traveler-blueprint-app .blueprint-mount button.sheet-view-link {
   background: transparent;
   border: 0;
   color: #3f3c36;
@@ -105,42 +126,53 @@
 }
 
 .window-app.mgt2 .blueprint-mount button.edit-field:hover,
+.traveler-blueprint-app .blueprint-mount button.edit-field:hover,
 .window-app.mgt2 .blueprint-mount button.description-toggle:hover,
-.window-app.mgt2 .blueprint-mount button.sheet-view-link:hover {
+.traveler-blueprint-app .blueprint-mount button.description-toggle:hover,
+.window-app.mgt2 .blueprint-mount button.sheet-view-link:hover ,
+.traveler-blueprint-app .blueprint-mount button.sheet-view-link:hover {
   background: transparent;
   color: var(--title-bg, #f1511b);
   border-color: transparent;
 }
 
-.window-app.mgt2 .blueprint-mount .sheet-collapse {
+.window-app.mgt2 .blueprint-mount .sheet-collapse ,
+.traveler-blueprint-app .blueprint-mount .sheet-collapse {
   background: var(--title-bg, #f1511b);
   color: white;
   border-color: var(--title-bg, #f1511b);
 }
 
-.window-app.mgt2 .blueprint-mount .sheet-collapse:hover {
+.window-app.mgt2 .blueprint-mount .sheet-collapse:hover ,
+.traveler-blueprint-app .blueprint-mount .sheet-collapse:hover {
   background: #c43d12;
   color: white;
 }
 
 .window-app.mgt2 .blueprint-mount th,
-.window-app.mgt2 .blueprint-mount td {
+.traveler-blueprint-app .blueprint-mount th,
+.window-app.mgt2 .blueprint-mount td ,
+.traveler-blueprint-app .blueprint-mount td {
   border-bottom-color: #8a887c;
 }
 
-.window-app.mgt2 .blueprint-mount th {
+.window-app.mgt2 .blueprint-mount th ,
+.traveler-blueprint-app .blueprint-mount th {
   color: #3f3c36;
 }
 
-.window-app.mgt2 .blueprint-mount .design-sheet > .sheet-pin {
+.window-app.mgt2 .blueprint-mount .design-sheet > .sheet-pin ,
+.traveler-blueprint-app .blueprint-mount .design-sheet > .sheet-pin {
   background: var(--panel-bg, #c5c3b4);
 }
 
-.window-app.mgt2 .blueprint-mount .blueprint-filters label.check input {
+.window-app.mgt2 .blueprint-mount .blueprint-filters label.check input ,
+.traveler-blueprint-app .blueprint-mount .blueprint-filters label.check input {
   background: #8a887c;
 }
 
-.window-app.mgt2 .blueprint-mount .blueprint-filters label.check input:checked {
+.window-app.mgt2 .blueprint-mount .blueprint-filters label.check input:checked ,
+.traveler-blueprint-app .blueprint-mount .blueprint-filters label.check input:checked {
   background: var(--title-bg, #f1511b);
   border-color: var(--title-bg, #f1511b);
 }
@@ -148,7 +180,8 @@
 .traveler-blueprint .astrogation-box .astrogation-set,
 .traveler-blueprint .astrogation-box .astrogation-jump,
 .traveler-blueprint .astrogation-box .astrogation-target,
-.traveler-blueprint .astrogation-box .value-box {
+.traveler-blueprint .astrogation-box .value-box,
+.traveler-blueprint .fuel-purchase {
   box-sizing: border-box;
   display: block;
   width: calc(100% - 6px);
@@ -168,6 +201,18 @@
   display: flex;
   gap: 0.5rem;
   margin-top: 8px;
+}
+
+.traveler-blueprint-app .market-sheet,
+.traveler-blueprint-app .market-sheet h3,
+.traveler-blueprint-app .market-sheet p,
+.traveler-blueprint-app .market-sheet table.trade-list,
+.traveler-blueprint-app .market-sheet table.trade-list th,
+.traveler-blueprint-app .market-sheet table.trade-list td,
+.traveler-blueprint-app .market-tons,
+.traveler-blueprint-app .market-tons p,
+.traveler-blueprint-app .market-tons label {
+  color: #ffffff;
 }
 
 .market-sheet,
@@ -198,4 +243,358 @@
 
 .market-tons button {
   margin-top: 0.75rem;
+}
+
+.fuel-dialog p {
+  margin: 0.3rem 0;
+}
+
+.fuel-dialog .fuel-prices {
+  margin: 0.35rem 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #8a887c;
+  border-radius: 3px;
+}
+
+.fuel-dialog .fuel-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.35rem 0;
+  cursor: pointer;
+}
+
+.fuel-dialog .fuel-switch input.fuel-processed-input {
+  appearance: none;
+  width: 2.1rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #6b695e;
+  border-radius: 999px;
+  background: #8a887c;
+  position: relative;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.fuel-dialog .fuel-switch input.fuel-processed-input::after {
+  content: "";
+  position: absolute;
+  top: 0.1rem;
+  left: 0.12rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  background: #f4f1e8;
+  transition: left 0.12s ease;
+}
+
+.fuel-dialog .fuel-switch input.fuel-processed-input:checked {
+  background: var(--title-bg, #f1511b);
+  border-color: var(--title-bg, #f1511b);
+}
+
+.fuel-dialog .fuel-switch input.fuel-processed-input:checked::after {
+  left: calc(100% - 0.97rem);
+  background: #ffffff;
+}
+
+.fuel-dialog .fuel-switch input.fuel-processed-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fuel-dialog .fuel-field {
+  margin: 0.4rem 0;
+}
+
+.fuel-dialog .fuel-field input.fuel-quantity-input {
+  width: 7rem;
+  margin-left: 0.4rem;
+}
+
+.fuel-dialog .fuel-hint {
+  min-height: 1.1rem;
+  color: var(--color-level-error, #c9302c);
+  font-size: 0.9em;
+}
+
+.fuel-dialog .fuel-submit {
+  margin-top: 0.5rem;
+}
+
+.traveler-blueprint-app.blueprint-yard-app .blueprint-yard {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.traveler-blueprint-app.blueprint-yard-app .blueprint-yard-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #8a887c;
+}
+
+.traveler-blueprint-app.blueprint-yard-app .blueprint-yard-bound {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+.traveler-blueprint-app.blueprint-yard-app .blueprint-mount {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* High Guard stat block inside a Foundry journal. Foundry strips <style> from page HTML. */
+.journal-entry-page:has(.traveller-blueprint-stat) .journal-page-header {
+  display: none;
+}
+
+.traveller-blueprint-stat {
+  color: #1c1915;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.traveller-blueprint-stat article {
+  max-width: none;
+  margin: 0 0 1.5rem;
+  background: #fffdf8;
+  border: 1px solid #d9d0c1;
+  color: #1c1915;
+}
+
+.traveller-blueprint-stat article:last-child {
+  margin-bottom: 0;
+}
+
+.traveller-blueprint-stat header {
+  display: flex;
+  justify-content: space-between;
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  background: #6e1d2a;
+  border: 0;
+  color: #fffdf8;
+}
+
+.traveller-blueprint-stat .title {
+  padding: 0.85rem 1.15rem 0.75rem;
+}
+
+.journal-entry-page .traveller-blueprint-stat h1,
+.traveller-blueprint-stat h1 {
+  margin: 0;
+  border: 0 !important;
+  background: transparent !important;
+  color: #fffdf8 !important;
+  font-family: "Arial Narrow", "Segoe UI", Arial, sans-serif;
+  font-size: 1.85rem !important;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.traveller-blueprint-stat .class {
+  margin: 0.15rem 0 0;
+  color: #fffdf8;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.traveller-blueprint-stat .tl {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  min-width: 4.5rem;
+  padding: 0.85rem 1rem;
+  background: #c4a15a;
+  color: #1c1915;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.traveller-blueprint-stat .layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(15rem, 0.85fr);
+  align-items: stretch;
+}
+
+.traveller-blueprint-stat .layout-table {
+  grid-template-columns: 1fr;
+}
+
+.journal-entry-page .traveller-blueprint-stat table,
+.traveller-blueprint-stat table {
+  width: 100%;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  border-collapse: collapse;
+}
+
+.journal-entry-page .traveller-blueprint-stat th,
+.journal-entry-page .traveller-blueprint-stat td,
+.traveller-blueprint-stat th,
+.traveller-blueprint-stat td {
+  background: transparent !important;
+  border: 0 !important;
+  color: inherit;
+}
+
+.traveller-blueprint-stat th {
+  padding: 0.55rem 0.5rem 0.35rem;
+  border-bottom: 2px solid #6e1d2a !important;
+  color: #6e1d2a !important;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.traveller-blueprint-stat th.detail {
+  text-align: left;
+}
+
+.traveller-blueprint-stat td {
+  padding: 0.18rem 0.5rem;
+  vertical-align: baseline;
+}
+
+.traveller-blueprint-stat td.cat {
+  width: 7.4rem;
+  color: #6e1d2a;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.traveller-blueprint-stat td.num {
+  width: 5.8rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.traveller-blueprint-stat tr.total td {
+  border-top: 2px solid #1c1915 !important;
+  font-weight: 700;
+  padding-top: 0.45rem;
+}
+
+.traveller-blueprint-stat aside {
+  border-left: 0;
+  padding: 0.95rem 0 1.15rem;
+  background: #96a4b2;
+  color: #3a3a3a;
+}
+
+.journal-entry-page .traveller-blueprint-stat aside .banner,
+.journal-entry-page .traveller-blueprint-stat aside h2,
+.traveller-blueprint-stat aside .banner,
+.traveller-blueprint-stat aside h2 {
+  display: block;
+  margin: 0.95rem 1.15rem 0.45rem 0;
+  padding: 0.32rem 1.85rem 0.32rem 0.75rem;
+  border: 0 !important;
+  background: #6e1d2a !important;
+  color: #fffdf8 !important;
+  font-family: "Arial Narrow", "Segoe UI", Arial, sans-serif;
+  font-size: 1.2rem !important;
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: none;
+  clip-path: polygon(0 0, calc(100% - 0.85rem) 0, 100% 50%, calc(100% - 0.85rem) 100%, 0 100%);
+}
+
+.traveller-blueprint-stat aside .banner:first-child,
+.traveller-blueprint-stat aside h2:first-child {
+  margin-top: 0;
+}
+
+.traveller-blueprint-stat .crew,
+.traveller-blueprint-stat .hull-points,
+.traveller-blueprint-stat .cost-item,
+.traveller-blueprint-stat .cost-line,
+.traveller-blueprint-stat .power-item,
+.traveller-blueprint-stat .power-line {
+  margin: 0;
+  padding: 0.15rem 0.85rem 0.45rem;
+  text-align: center;
+}
+
+.traveller-blueprint-stat .crew {
+  color: #4a4a4a;
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.traveller-blueprint-stat .cost-item,
+.traveller-blueprint-stat .cost-line,
+.traveller-blueprint-stat .power-item,
+.traveller-blueprint-stat .power-line {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.traveller-blueprint-stat .cost-item .label,
+.traveller-blueprint-stat .cost-line span:first-child {
+  color: #2a2a2a;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.traveller-blueprint-stat .cost-item .value,
+.traveller-blueprint-stat .power-item .value,
+.traveller-blueprint-stat .cost-line span:last-child,
+.traveller-blueprint-stat .power-line span:last-child {
+  color: #4a4a4a;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.traveller-blueprint-stat .power-item .label,
+.traveller-blueprint-stat .power-line span:first-child {
+  color: #3f3f3f;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.traveller-blueprint-stat .power-item + .power-item,
+.traveller-blueprint-stat .power-line + .power-line {
+  position: relative;
+  margin-top: 0.2rem;
+  padding-top: 0.5rem;
+}
+
+.traveller-blueprint-stat .power-item + .power-item::before,
+.traveller-blueprint-stat .power-line + .power-line::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18%;
+  right: 18%;
+  border-top: 1px solid #5c5c5c;
 }

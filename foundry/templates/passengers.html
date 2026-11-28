@@ -1,0 +1,25 @@
+<form class="traveler-blueprint market-sheet">
+    <h3>{{origin}} to {{destination}}</h3>
+    {{#if parsecs}}
+        <p>{{parsecs}} parsecs. Fares are paid when passengers embark.</p>
+    {{/if}}
+    {{#if empty}}
+        <p>No passengers waiting on this route.</p>
+    {{else}}
+        <table class="trade-list items-list">
+            <tr class="trade-list-header">
+                <th class="trade-name">Passage</th>
+                <th>Waiting</th>
+                <th>Fare (Cr)</th>
+            </tr>
+            {{#each lots}}
+                <tr class="market-lot" data-lot-id="{{id}}">
+                    <td>{{name}}</td>
+                    <td>{{count}}</td>
+                    <td>{{priceEach}}</td>
+                </tr>
+            {{/each}}
+        </table>
+        <p>Drag a passage class onto the ship to embark passengers up to your open berths.</p>
+    {{/if}}
+</form>

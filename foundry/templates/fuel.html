@@ -1,0 +1,24 @@
+<form class="traveler-blueprint fuel-dialog">
+    {{#if systemName}}
+        <p><b>{{systemName}}</b>{{#if port}} (Starport {{port}}){{/if}}</p>
+    {{/if}}
+    <div class="fuel-prices">
+        <div>Processed fuel: <b>Cr{{processedPrice}} / t</b>{{#unless canProcessed}} <span>(unavailable)</span>{{/unless}}</div>
+        <div>Unrefined fuel: <b>Cr{{unrefinedPrice}} / t</b></div>
+    </div>
+    <p>Fuel: {{currentFuel}} / {{maxFuel}} t (max purchase: {{spaceRemaining}} t)</p>
+    <p>Available: Cr{{cash}}</p>
+    <label class="fuel-switch">
+        <input class="fuel-processed-input" type="checkbox" {{#if processed}}checked{{/if}} {{#if toggleDisabled}}disabled{{/if}}/>
+        <span>Processed fuel</span>
+    </label>
+    <div class="fuel-field">
+        <label>Quantity (t)
+            <input class="fuel-quantity-input" type="number" min="0.01" max="{{spaceRemaining}}" step="any" value="{{fuelTons}}"/>
+        </label>
+    </div>
+    <p>Selected: <span class="fuel-active-rate">{{fuelLabel}} (Cr{{pricePerTon}} / t)</span></p>
+    <p>Total: <b>Cr<span class="fuel-total-cost">{{totalCost}}</span></b></p>
+    <p class="fuel-hint">{{hint}}</p>
+    <button type="submit" class="fuel-submit" {{#unless canSubmit}}disabled{{/unless}}>Purchase Fuel</button>
+</form>

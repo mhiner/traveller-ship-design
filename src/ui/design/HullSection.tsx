@@ -30,7 +30,17 @@ import {
 } from "./shared.tsx";
 
 function HullOptions(
-  { options, hullTons, techLevel, catalog, draftId, hulls, onChange, onHulls }:
+  {
+    options,
+    hullTons,
+    techLevel,
+    catalog,
+    draftId,
+    hulls,
+    onChange,
+    onHulls,
+    repeatBreakaways = true,
+  }:
     {
       options: HullOption[];
       hullTons: number;
@@ -40,6 +50,7 @@ function HullOptions(
       hulls: string[];
       onChange: (options: HullOption[]) => void;
       onHulls: (hulls: string[]) => void;
+      repeatBreakaways?: boolean;
     },
 ) {
   const [pick, setPick] = useState("");
@@ -54,9 +65,12 @@ function HullOptions(
     : available[0]?.id ?? "";
   const candidates = catalog.filter((design) => {
     if (design.id === draftId) return false;
-    const joined = design.breakawayHulls ?? [];
-    return design.hullOptions.some((option) => option.kind === "breakaway") &&
-      joined.length === 0;
+    if (!design.hullOptions.some((option) => option.kind === "breakaway")) {
+      return false;
+    }
+    if ((design.breakawayHulls ?? []).length) return false;
+    if (!repeatBreakaways && hulls.includes(design.id)) return false;
+    return true;
   });
   const hullChoice = candidates.some((design) => design.id === hullPick)
     ? hullPick
@@ -267,9 +281,10 @@ function HullOptions(
                           <summary>Breakaway hulls</summary>
                           <p className="meta">
                             Designs with a breakaway hull and no hulls of their
-                            own can join this ship. The same design can be added
-                            more than once. (change view) on the sheet switches
-                            between each hull and the combined hull.
+                            own can join this ship. A blueprint can be added
+                            more than once. A ship can join only once. (change
+                            view) on the sheet switches between each hull and
+                            the combined hull.
                           </p>
                           {hulls.length === 0
                             ? <p className="meta">No hulls added.</p>
@@ -444,10 +459,11 @@ function hullValues(
   return values;
 }
 
-export function HullSection({ draft, catalog, onChange }: {
+export function HullSection({ draft, catalog, onChange, repeatBreakaways = true }: {
   draft: AdvancedDesign;
   catalog: readonly AdvancedDesign[];
   onChange: (next: Partial<AdvancedDesign>) => void;
+  repeatBreakaways?: boolean;
 }) {
   const moduleDraft = draft.hullType === "module";
   const priorArmour =
@@ -544,6 +560,7 @@ export function HullSection({ draft, catalog, onChange }: {
           catalog={catalog}
           draftId={draft.id}
           hulls={draft.breakawayHulls ?? []}
+          repeatBreakaways={repeatBreakaways}
           onChange={(hullOptions) =>
             onChange(
               hullOptions.some((option) => option.kind === "breakaway")

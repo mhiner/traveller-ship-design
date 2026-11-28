@@ -1,55 +1,36 @@
 import { MgT2ActorSheet } from "/systems/mgt2e/module/sheets/actor-sheet.mjs";
 import { tradeEmbarkPassengerHandler } from "/systems/mgt2e/module/helpers/utils/trade-utils.mjs";
-import { MODULE_ID, SHEET_TEMPLATE, SHIP_TYPE, SYNC_OPTION } from "./constants.mjs";
+import { deleteFieldPatch, MODULE_ID, SHEET_TEMPLATE, SYNC_OPTION } from "./constants.mjs";
+import { blueprintRecord, blueprintRecordPatch, currentDesign, isManagedShip, isShipActor } from "./blueprint.mjs";
+import { deliverDesign, editingDesign, openBlueprintYard } from "./yard.mjs";
+import { BANK_REFRESH_HOOK, depositShipFunds, hasShipBankAccount } from "./bank.mjs";
 import { deleteSpawned, ensureBreakawayActors, ensureModuleActors, publishBreakawayDesign } from "./breakaway-actors.mjs";
+import { ensureShipBrainActor, isBrainActor, isShipBrainOf } from "./brain-actors.mjs";
+import { addBreakawayToDesign, attachedCarrierId, hasAttachedHulls } from "./breakaway-join.mjs";
+import { canAttachBreakaway, isBreakawayAttached, shareAttachedSystems, storedPlace as placeOf } from "./breakaway-place.mjs";
+import { routeAdvancePatch } from "./jump-route.mjs";
 import { buyMarketLot, clearMarket, isMarketDocument, openMarket } from "./market.mjs";
 import { clearFreight, deliverFreight, openFreight, syncFreight, takeFreight } from "./freight.mjs";
+import { askPassengerCount, clearPassengers, disembarkPassengers, embarkRoutePassengers, openPassengers, removePassenger, syncPassengers } from "./passengers.mjs";
+import { openFuelPurchase } from "./fuel.mjs";
+import { advanceShipDays } from "./calendar.mjs";
+import { cargoHold, collectCargoSpaceSpecs, dropCargoOntoShip } from "./cargo-spaces.mjs";
 import { applyProjection, clampFuel } from "./sync.mjs";
-import { withSpacecraftType } from "./wrap.mjs";
-import { applyModules, applyBreakaways, breakawayJumpFuel, cargoSpaceKind, dockShipResult, effectiveDrives,
+import { applyModules, applyBreakaways, breakawayJumpFuel, dockShipResult, effectiveDrives,
   externalLoad, clampedTonnage, addBerths, assignBerths, assignModuleBays, astrogationView, berthsOf, passageGrade,
-  seatsOpen, isBreakawayDesign, jumpDisplacement, jumpFuelUse, loadedBreakawayDrives, moduleBays, moduleSpace,
-  mountBlueprint, occupyShipBays, projectCarriedBays, projectShip, solarSupply } from "../dist/blueprint.js";
+  passengerIncomeDescription, seatsOpen, isBreakawayDesign, isFuelCargoKey, jumpDisplacement, jumpFuelUse, jumpRouteKey,
+  loadedBreakawayDrives, measureCargoSpaces, moduleBays, moduleSpace, occupyShipBays,
+  projectCarriedBays, projectShip, solarSupply } from "../dist/blueprint.js";
 
-export { designFromHeader, projectShip } from "../dist/blueprint.js";
-
-/** Ask how many passengers to embark, from 1 through the open berths. Dismissing the dialog embarks nobody, and a missing Dialog takes the maximum. */
-function askCount({ title, detail, max }) {
-  const Dialog = foundry?.appv1?.api?.Dialog ?? globalThis.Dialog;
-  if (!Dialog) return Promise.resolve(max);
-  return new Promise((resolve) => {
-    let settled = false;
-    /** Resolve the dialog once. A second call keeps the first answer. */
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
-    new Dialog({
-      title,
-      content: `<form class="traveler-blueprint"><p>${detail}</p><label>Passengers <input type="number" name="count" min="1" max="${max}" step="1" value="${max}"></label></form>`,
-      buttons: {
-        embark: {
-          label: "Embark",
-          callback: (html) => {
-            const root = html?.[0] ?? html;
-            const input = root?.querySelector?.("[name=count]") ?? html?.find?.("[name=count]")?.[0];
-            const value = Math.floor(Number(input?.value));
-            finish(Math.min(max, Math.max(1, Number.isFinite(value) && value > 0 ? value : max)));
-          }
-        }
-      },
-      // Dismissing the dialog embarks nobody.
-      close: () => finish(0),
-      default: "embark"
-    }).render(true);
-  });
+/** Ask how many passengers to embark, from 1 through the open berths. Dismissing the dialog embarks nobody. */
+function askCount({ title, detail, max, price = 0, name = "Passengers" }) {
+  return askPassengerCount({ title, name, price, max, detail }).then((count) => count ?? 0);
 }
 
-/** Sheets with a live design editor. Design delivery and astrogation refreshes go to these. */
+/** Open ship sheets. Bank and astrogation refreshes go to these. */
 const openSheets = new Set();
 
-/** Snapshot scroll offsets for nodes that have been scrolled. The next render replaces the blueprint pane. */
+/** Snapshot scroll offsets for nodes that have been scrolled. */
 function keepScroll(root) {
   if (!root) return [];
   const saved = [];
@@ -67,15 +48,6 @@ function restoreScroll(saved) {
     node.scrollTop = top;
     node.scrollLeft = left;
   }
-}
-
-/** The design open in the editor, including edits that have not been saved yet. */
-export function editingDesign(actorId) {
-  for (const sheet of openSheets) {
-    if (sheet.actor?.id !== actorId) continue;
-    return sheet.editingDesign();
-  }
-  return null;
 }
 
 /** Ensure spawned hulls, project the ship, fold what is installed, and publish. */
@@ -104,20 +76,10 @@ export async function projectInstalled(actor, design, catalog, hullOptions, opti
   };
   // The caller can snapshot the blueprint record before it is written on the actor.
   options.beforeApply?.(record);
+  await ensureShipBrainActor(actor, design);
   await applyProjection(actor, projection, record, { keepName: options.keepName === true });
   await publishBreakawayDesign(actor, design);
   return projection;
-}
-
-/** Hand a saved design to every open sheet for this actor. Returns whether a sheet took it. */
-export function deliverDesign(actorId, design, modules) {
-  let delivered = false;
-  for (const sheet of openSheets) {
-    if (sheet.actor?.id !== actorId) continue;
-    sheet.receiveDesign(design, modules);
-    delivered = true;
-  }
-  return delivered;
 }
 
 /** Form fields painted from the projection after a design save. */
@@ -130,16 +92,11 @@ const HEADER_NAMES = {
 
 /** Blueprint ship sheet. Projects a design onto the Mongoose spacecraft actor and keeps cargo, berths, astrogation, modules, breakaways, and docks aligned with it. */
 export class BlueprintShipSheet extends MgT2ActorSheet {
-  #view = null;
-  #editor = null;
-  // Debounce id for an unsaved design edit.
-  #timer = 0;
-  #stored = "";
-  // Bumped when the editor is cleared, so a mount that finishes later is dropped.
-  #generation = 0;
   #scrollTop = 0;
   #scrollLeft = 0;
   #keptScroll = [];
+  #rerenderQueued = false;
+  #jumpBusy = false;
   // Jump targets from the last astrogation view, keyed by option id, with place and parsecs.
   #astroChoices = new Map();
 
@@ -153,7 +110,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       tabs: [{
         navSelector: ".sheet-tabs",
         contentSelector: ".sheet-body",
-        initial: "blueprint"
+        initial: "crew"
       }]
     });
   }
@@ -197,8 +154,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       ship.jdrive = driveBasis.jump;
       ship.mdrive = driveBasis.maneuver;
     }
-    // The parent sheet reads a spacecraft for the duration of this call.
-    const context = await withSpacecraftType(this.actor, () => super.getData());
+    const context = await super.getData();
     placeFuelCargo(context);
     placeListedCore(context, CORE_BEFORE_SOLAR);
     placeSolar(context);
@@ -245,6 +201,9 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       context.locker = context.locker.filter((item) => !isMarketDocument(item));
     }
     context.berths = this.#berthReport();
+    context.cashLocked = hasShipBankAccount(this.actor);
+    const rawCash = Number(context.system?.finance?.cash);
+    context.cashDisplay = Number.isFinite(rawCash) ? rawCash : 0;
     context.astrogation = await this.#astrogation(
       Number(context.system?.spacecraft?.jdrive) || 0,
       projection,
@@ -253,36 +212,63 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     return context;
   }
 
-  /** Clamp an edited fuel amount to the tank before the actor is saved. */
+  /** Clamp an edited fuel amount to the tank before the actor is saved, and protect bank-linked cash. */
   async _updateObject(event, formData) {
     const key = "system.spacecraft.fuel.value";
     if (formData && Object.prototype.hasOwnProperty.call(formData, key)) {
       formData[key] = clampFuel(formData[key], this.actor.system?.spacecraft?.fuel?.max);
     }
+    if (formData && hasShipBankAccount(this.actor)) {
+      delete formData["system.finance.cash"];
+    }
+    for (const name of [
+      "system.spacecraft.dtons",
+      "system.spacecraft.tl",
+      "system.spacecraft.type",
+      "system.spacecraft.configuration",
+      "system.spacecraft.hullOptions",
+      "system.spacecraft.isStandardDesign"
+    ]) {
+      delete formData?.[name];
+    }
     return super._updateObject(event, formData);
   }
 
-  /** Bind cargo, astrogation, and sheet clicks in the capture phase, then mount the design editor. */
+  /** Open the independent shipyard for this managed ship. */
+  _getHeaderButtons() {
+    const buttons = super._getHeaderButtons();
+    buttons.unshift({
+      label: "Shipyard",
+      class: "blueprint-yard",
+      icon: "fas fa-drafting-compass",
+      onclick: () => openBlueprintYard(this.actor)
+    });
+    return buttons;
+  }
+
+  /** Hull options belong to the design. The yard Update writes them back. */
+  async _spacecraftSelectHullOption() {}
+
+  /** Hull options belong to the design. The yard Update writes them back. */
+  async _spacecraftRemoveHullOption() {}
+
+  /** Bind cargo, astrogation, and sheet clicks in the capture phase. */
   activateListeners(html) {
     const root = html?.[0] ?? html;
     root?.addEventListener?.("change", (event) => this.#onCargoHold(event), true);
     root?.addEventListener?.("change", (event) => this.#onAstrogationTarget(event), true);
     root?.addEventListener?.("click", (event) => this.#onSheetClick(event), true);
-    // Stock listeners bind while the actor presents as a spacecraft.
-    withSpacecraftType(this.actor, () => super.activateListeners(html));
+    super.activateListeners(html);
     this.#fillType();
-    void this.#mount(html);
+    openSheets.add(this);
   }
 
   /** Copy a saved classification into a type field that has not caught up. */
   #fillType() {
-    const blueprint = this.actor.system?.blueprint ?? {};
-    const stored = (blueprint.designs ?? []).find((design) =>
-      design.id === blueprint.currentId
-    ) ?? blueprint.designs?.[0] ?? null;
+    const stored = currentDesign(this.actor);
     const classification = stored?.classification;
     if (typeof classification !== "string" || classification === "") return;
-    const pending = this.editingDesign()?.design?.classification;
+    const pending = editingDesign(this.actor.id)?.design?.classification;
     // An open draft with its own classification is left for the editor to save.
     if (pending && pending !== classification) return;
     if (this.actor.system?.spacecraft?.type === classification) return;
@@ -356,8 +342,9 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       this.#astroChoices = new Map();
       return null;
     }
-    const current = storedPlace(this.actor.getFlag(MODULE_ID, "currentSystem"));
-    const target = storedPlace(this.actor.getFlag(MODULE_ID, "targetSystem"));
+    const current = placeOf(this.actor.getFlag(MODULE_ID, "currentSystem"));
+    const target = placeOf(this.actor.getFlag(MODULE_ID, "targetSystem"));
+    const prepped = this.#isJumpPrepped(current, target);
     let within = [];
     if (current) {
       try {
@@ -372,7 +359,8 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       selected: storedPlace(api.selectedSystem()),
       within: Array.isArray(within) ? within : [],
       fuelCost: null,
-      fuelHave: Number(this.actor.system?.spacecraft?.fuel?.value) || 0
+      fuelHave: Number(this.actor.system?.spacecraft?.fuel?.value) || 0,
+      prepped
     });
     this.#astroChoices = new Map(view.options.map((row) => [row.id, {
       place: row.place,
@@ -387,8 +375,16 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       selected: storedPlace(api.selectedSystem()),
       within: Array.isArray(within) ? within : [],
       fuelCost: chosen ? cost : null,
-      fuelHave: Number(this.actor.system?.spacecraft?.fuel?.value) || 0
+      fuelHave: Number(this.actor.system?.spacecraft?.fuel?.value) || 0,
+      prepped
     });
+  }
+
+  /** True when jump preparation has already been completed for this exact origin and destination. */
+  #isJumpPrepped(current, target) {
+    const expected = jumpRouteKey(current, target);
+    if (!expected) return false;
+    return this.actor.getFlag(MODULE_ID, "jumpPrepped") === expected;
   }
 
   /** Jump fuel in tons for this distance, using the loaded displacement. The cost stays zero unless the projection is present and the distance is positive. */
@@ -399,35 +395,95 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     return breakawayJumpFuel(projection, parsecs, jumpDisplacement(hull, load));
   }
 
-  /** Store the astrogation module's selected system as this ship's location, then refresh freight. */
+  /** Store the astrogation module's selected system as this ship's location, then refresh freight and passengers. */
   async #setCurrentSystem() {
     const selected = storedPlace(astrogationApi()?.selectedSystem());
     // An empty selection leaves the ship's location unchanged.
     if (!selected) return;
+    const routePatch = routeAdvancePatch(this.actor, selected);
     await this.actor.update({
-      [`flags.${MODULE_ID}.currentSystem`]: selected
+      [`flags.${MODULE_ID}.currentSystem`]: selected,
+      ...deleteFieldPatch(`flags.${MODULE_ID}`, "jumpPrepped"),
+      ...(routePatch ?? {})
     }, { [SYNC_OPTION]: true });
+    await shareAttachedSystems(this.actor);
     await syncFreight(this.actor);
+    await syncPassengers(this.actor);
   }
 
-  /** Write the jump target flag, deleting it when the place is empty, then refresh freight. */
+  /** Write the jump target flag, resetting jump preparation whenever the destination changes, then refresh freight and passengers. */
   async #storeTarget(place) {
     await this.actor.update(
       place
-        ? { [`flags.${MODULE_ID}.targetSystem`]: place }
-        : { [`flags.${MODULE_ID}.-=targetSystem`]: null },
+        ? {
+          [`flags.${MODULE_ID}.targetSystem`]: place,
+          ...deleteFieldPatch(`flags.${MODULE_ID}`, "jumpPrepped")
+        }
+        : {
+          ...deleteFieldPatch(`flags.${MODULE_ID}`, "targetSystem"),
+          ...deleteFieldPatch(`flags.${MODULE_ID}`, "jumpPrepped")
+        },
       { [SYNC_OPTION]: true }
     );
     await syncFreight(this.actor);
+    await syncPassengers(this.actor);
   }
 
-  /** Jump when the tank can pay the fuel. Freight is delivered, the ship is recorded at the target, and the market and freight boards are cleared. */
+  /** Route the astrogation action button to jump prep or the jump itself, honoring the clicked button's rendered action. */
+  async #runAstrogationAction(requestedAction, button) {
+    if (this.#jumpBusy) return;
+    this.#jumpBusy = true;
+    if (button) button.disabled = true;
+    try {
+      const current = placeOf(this.actor.getFlag(MODULE_ID, "currentSystem"));
+      const target = placeOf(this.actor.getFlag(MODULE_ID, "targetSystem"));
+      if (!current || !target) return;
+      if (requestedAction === "prep") {
+        if (!this.#isJumpPrepped(current, target)) {
+          await this.#prepForJump(current, target);
+        }
+      } else if (requestedAction === "jump") {
+        if (this.#isJumpPrepped(current, target)) {
+          await this.#jump();
+        }
+      } else if (!this.#isJumpPrepped(current, target)) {
+        await this.#prepForJump(current, target);
+      } else {
+        await this.#jump();
+      }
+      if (this.rendered) await this._render(false);
+    } finally {
+      if (button?.isConnected) button.disabled = false;
+      this.#jumpBusy = false;
+    }
+  }
+
+  /** Prepare for jump: mark the route ready and advance the date 7 days without spending jump fuel or changing the current system. */
+  async #prepForJump(current, target) {
+    const choice = this.#astroChoices.get(`${target.sector}|${target.hex}`) ?? null;
+    if (!choice) return;
+    const projection = this.#openProjection();
+    const load = { ...cargoLoad(this.actor), clamped: this.#clampedTons() };
+    const cost = this.#jumpFuel(projection, load, choice.parsecs);
+    if (!(cost > 0)) {
+      ui.notifications?.warn("This ship cannot jump.");
+      return;
+    }
+    const route = jumpRouteKey(current, target);
+    if (!route) return;
+    await this.actor.update({
+      [`flags.${MODULE_ID}.jumpPrepped`]: route
+    }, { [SYNC_OPTION]: true });
+    await advanceShipDays(this.actor, 7);
+  }
+
+  /** Jump when prepped and the tank can pay the fuel. Advances the date 7 days, delivers freight, disembarks passengers, moves to the target, and clears boards. */
   async #jump() {
-    const target = storedPlace(this.actor.getFlag(MODULE_ID, "targetSystem"));
-    const current = storedPlace(this.actor.getFlag(MODULE_ID, "currentSystem"));
+    const target = placeOf(this.actor.getFlag(MODULE_ID, "targetSystem"));
+    const current = placeOf(this.actor.getFlag(MODULE_ID, "currentSystem"));
     const choice = target ? this.#astroChoices.get(`${target.sector}|${target.hex}`) : null;
-    // A jump needs the current system, a target, and that target's range from the last panel.
-    if (!current || !target || !choice) return;
+    // A jump needs the current system, a target, jump prep on that route, and that target's range from the last panel.
+    if (!current || !target || !choice || !this.#isJumpPrepped(current, target)) return;
     const projection = this.#openProjection();
     const load = { ...cargoLoad(this.actor), clamped: this.#clampedTons() };
     const cost = this.#jumpFuel(projection, load, choice.parsecs);
@@ -442,29 +498,69 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       return;
     }
     const cap = Number(this.actor.system?.spacecraft?.fuel?.max) || 0;
-    // Fuel remaining, in tons, held to hundredths and inside the tank.
+    // Fuel remaining after jump entry, in tons, held to hundredths and inside the tank.
     const left = Math.round(clampFuel(have - cost, cap) * 100) / 100;
-    // Deliver at the destination, then record the arrival and clear both boards.
+    await this.actor.update({
+      "system.spacecraft.fuel.value": left
+    }, { [SYNC_OPTION]: true });
+    // Advance 7 days in jump space (which also deducts weekly power plant fuel) before arrival payouts.
+    await advanceShipDays(this.actor, 7);
+    // Deliver at the destination, disembark arriving passengers, then record the arrival and clear boards.
     await deliverFreight(this.actor, target);
+    await disembarkPassengers(this.actor, target);
+    const routePatch = routeAdvancePatch(this.actor, target);
     await this.actor.update({
       [`flags.${MODULE_ID}.currentSystem`]: target,
-      [`flags.${MODULE_ID}.-=targetSystem`]: null,
-      "system.spacecraft.fuel.value": left
+      ...deleteFieldPatch(`flags.${MODULE_ID}`, "jumpPrepped"),
+      ...(routePatch ?? deleteFieldPatch(`flags.${MODULE_ID}`, "targetSystem"))
     }, { [SYNC_OPTION]: true });
     await clearMarket(this.actor);
     await clearFreight(this.actor);
+    await clearPassengers(this.actor);
+    await shareAttachedSystems(this.actor);
   }
 
-  /** Route clicks for passengers, freight, the market, jumps, module and breakaway quantities, bay tabs, and docks. */
+  /** Route clicks for passengers, freight, the market, fuel purchase, jumps, module and breakaway quantities, bay tabs, and docks. */
   #onSheetClick(event) {
     const target = event.target instanceof Element ? event.target : null;
     // A matched control stops the event here, ahead of the stock sheet handler.
+    const crewDelete = target?.closest?.(".crew-delete");
+    if (crewDelete) {
+      const actorId = crewDelete.closest(".actor-crew")?.dataset?.actorId;
+      if (actorId && isShipBrainOf(game.actors?.get?.(actorId), this.actor.id)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     const passenger = target?.closest?.(".crew-passenger");
     if (passenger) {
       event.preventDefault();
       event.stopPropagation();
       const actorId = passenger.closest(".actor-crew")?.dataset?.actorId;
       if (actorId) void this.#makePassenger(actorId);
+      return;
+    }
+    const passengerDelete = target?.closest?.(".passenger-delete");
+    if (passengerDelete) {
+      event.preventDefault();
+      event.stopPropagation();
+      const actorId = passengerDelete.closest(".actor-crew")?.dataset?.actorId;
+      if (actorId) void removePassenger(this.actor, actorId);
+      return;
+    }
+    const fuel = target?.closest?.(".fuel-purchase");
+    if (fuel) {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.#openFuelPurchase();
+      return;
+    }
+    const passengersOpen = target?.closest?.(".passengers-open");
+    if (passengersOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      void openPassengers(this.actor);
       return;
     }
     const freight = target?.closest?.(".freight-open");
@@ -486,7 +582,9 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       event.preventDefault();
       event.stopPropagation();
       if (astrogation.classList.contains("astrogation-set")) void this.#setCurrentSystem();
-      else if (!astrogation.hasAttribute("disabled")) void this.#jump();
+      else if (!astrogation.hasAttribute("disabled")) {
+        void this.#runAstrogationAction(astrogation.dataset?.jumpAction, astrogation);
+      }
       return;
     }
     // Module quantities, breakaway attach state, and dock state are handled here. Bay tabs follow.
@@ -550,6 +648,14 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
           await takeFreight(this.actor, data.lotId);
           return;
         }
+        if (data?.type === `${MODULE_ID}.passengers` && data.actorId === this.actor.id && data.lotId) {
+          event.preventDefault();
+          await embarkRoutePassengers(this.actor, data.lotId, {
+            supply: () => this.#berthSupply(),
+            aboard: () => this.#aboard()
+          });
+          return;
+        }
         if (data?.type === `${MODULE_ID}.market` && data.actorId === this.actor.id && data.lotId) {
           event.preventDefault();
           await buyMarketLot(this.actor, data.lotId);
@@ -571,13 +677,19 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
             await this.#embarkPassengers(item);
             return;
           }
+          if (item?.type === "cargo" && item.parent?.uuid !== this.actor.uuid) {
+            const outcome = await dropCargoOntoShip(this.actor, item, event);
+            if (outcome.handled) {
+              event.preventDefault();
+              return;
+            }
+          }
         }
       } catch {
         // Another drop uses the sheet's own handler.
       }
     }
-    // The spacecraft drop handler runs while this actor presents as a ship.
-    return withSpacecraftType(this.actor, () => super._onDrop(event));
+    return super._onDrop(event);
   }
 
   /** Receive a dropped actor. A breakaway hull joins, a module installs, a ship docks, and a person needs a free berth. */
@@ -590,6 +702,19 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     if (actor && isModuleBlueprint(actor)) return this.#addModule(actor);
     if (actor && actor.type === "vehicle") return this.#addVehicle(actor);
     if (actor && isShipActor(actor)) return this.#addDocked(actor);
+    if (actor && isBrainActor(actor)) {
+      if (!isShipBrainOf(actor, this.actor.id)) {
+        ui.notifications?.warn("A ship's brain belongs to its own ship.");
+        return;
+      }
+      const { design } = this.#designSource();
+      const iface = design?.shipBrainInterface ?? "none";
+      if (iface === "none") {
+        ui.notifications?.warn("Add a Ship's Brain Interface on the blueprint to crew this ship's brain.");
+        return;
+      }
+      return super._onDropActor(event, data);
+    }
     if (actor && ["traveller", "npc", "robot"].includes(actor.type)) {
       const aboard = this.#aboard();
       // A person already listed as a passenger keeps that berth. A new person needs a free one.
@@ -614,11 +739,13 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     return supply;
   }
 
-  /** Passage grades of everyone aboard. Each crew member counts as the crew grade. */
+  /** Passage grades of everyone aboard. Each crew member counts as the crew grade, excluding the ship's brain. */
   #aboard() {
     const grades = [];
     for (const id of Object.keys(this.actor.system?.crewed?.crew ?? {})) {
-      if (id) grades.push("crew");
+      if (!id) continue;
+      if (isShipBrainOf(game.actors?.get?.(id), this.actor.id)) continue;
+      grades.push("crew");
     }
     for (const [id, entry] of Object.entries(this.actor.system?.crewed?.passengers ?? {})) {
       const person = game.actors?.get(id);
@@ -634,6 +761,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
 
   /** Move a crew member to standard passengers when a middle berth is free for them. */
   async #makePassenger(actorId) {
+    if (isShipBrainOf(game.actors?.get?.(actorId), this.actor.id)) return;
     const crew = this.actor.system?.crewed?.crew ?? {};
     // Crew listed on the ship are the people this move can change.
     if (!crew[actorId]) return;
@@ -645,7 +773,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       ui.notifications?.warn(report.reason);
       return;
     }
-    await this.actor.update({ [`system.crewed.crew.-=${actorId}`]: null });
+    await this.actor.update(deleteFieldPatch("system.crewed.crew", actorId));
     await this.actor.update({
       [`system.crewed.passengers.${actorId}`]: { role: "STANDARD" }
     });
@@ -682,14 +810,53 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       passengerItemId: item.uuid,
       quantity: chosen
     };
+    const useBank = hasShipBankAccount(this.actor);
+    const cashBefore = Number(this.actor.system?.finance?.cash) || 0;
+    const gain = (Number(item.system?.world?.price) || 0) * chosen;
+    const destActor = item.system?.world?.destinationId
+      ? await fromUuid(item.system.world.destinationId)
+      : null;
     // Owner permission is above 2 and runs the embark here. A lower permission asks the world owner on the system socket.
-    if (world.permission > 2) await tradeEmbarkPassengerHandler(data);
-    else game.socket?.emit("system.mgt2e", data);
+    if (world.permission > 2) {
+      await tradeEmbarkPassengerHandler(data);
+      if (useBank && gain > 0) {
+        // Restore pre-embark cash before recording the deposit through Koko's Traveller Bank so cash is not added twice.
+        await this.actor.update({ "system.finance.cash": cashBefore }, { render: false, [SYNC_OPTION]: true });
+        await depositShipFunds(
+          this.actor,
+          gain,
+          passengerIncomeDescription({
+            count: chosen,
+            passageLabel: item.name,
+            origin: world.name || "",
+            destination: destActor?.name || ""
+          })
+        );
+      }
+    } else {
+      game.socket?.emit("system.mgt2e", data);
+    }
   }
 
-  /** Commit a pending design edit, drop the editor, and close the sheet. */
+  /** Flush any edited fuel value in the sheet input before opening the Purchase Fuel modal. */
+  async #openFuelPurchase() {
+    const root = this.element?.[0] ?? this.element;
+    const input = root?.querySelector?.('[name="system.spacecraft.fuel.value"]');
+    if (input) {
+      const max = this.actor.system?.spacecraft?.fuel?.max;
+      const shown = Math.round(clampFuel(input.value, max) * 100) / 100;
+      const stored = Math.round(clampFuel(this.actor.system?.spacecraft?.fuel?.value, max) * 100) / 100;
+      if (shown !== stored) {
+        await this.actor.update({ "system.spacecraft.fuel.value": shown }, { [SYNC_OPTION]: true });
+      }
+    }
+    await openFuelPurchase(this.actor);
+  }
+
+  /** Drop this sheet from the live set and close it. */
   async close(options) {
-    this.#clear();
+    this.#rerenderQueued = false;
+    openSheets.delete(this);
     return super.close(options);
   }
 
@@ -699,18 +866,28 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     const content = root?.querySelector?.(".window-content") ?? null;
     this.#scrollTop = content?.scrollTop ?? 0;
     this.#scrollLeft = content?.scrollLeft ?? 0;
-    this.#keptScroll = keepScroll(root?.querySelector?.(".blueprint-mount"));
+    this.#keptScroll = keepScroll(root);
     super._replaceHTML(element, html);
     this.#applyScroll();
   }
 
-  /** Restore scroll after the async render, which can clear it again once the HTML is in place. */
+  /** Restore scroll after the async render, and run a queued follow-up render if updates arrived mid-render. */
   async _render(force, options) {
+    const states = this.constructor.RENDER_STATES;
+    if (this._state === states?.RENDERING) {
+      this.#rerenderQueued = true;
+      return;
+    }
+    this.#rerenderQueued = false;
     await super._render(force, options);
     this.#applyScroll();
+    if (this.#rerenderQueued && this._state === states?.RENDERED) {
+      this.#rerenderQueued = false;
+      await this._render(false);
+    }
   }
 
-  /** Put the saved window and blueprint scroll offsets back on the live nodes. */
+  /** Put the saved window scroll offsets back on the live nodes. */
   #applyScroll() {
     const content = this.element?.[0]?.querySelector?.(".window-content");
     if (content) {
@@ -720,132 +897,22 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     restoreScroll(this.#keptScroll);
   }
 
-  /** Mount the design editor in the blueprint pane. A mount that finishes after the editor was cleared is destroyed. */
-  async #mount(html) {
-    const root = html?.[0] ?? html;
-    const placeholder = root?.querySelector?.(".blueprint-mount");
-    // The editor mounts when this render includes a blueprint pane.
-    if (!placeholder) return;
-    // A sheet render replaces the form. Keep the live editor so an in-flight
-    // design save is not cancelled and open sections stay open.
-    if (this.#view && this.#editor) {
-      if (placeholder !== this.#editor) placeholder.replaceWith(this.#editor);
-      return;
-    }
-    this.#seal(placeholder);
-    this.#clear();
-    const generation = this.#generation;
-    try {
-      const view = await mountBlueprint(placeholder, {
-        load: () => this.#load(),
-        sync: (design, modules, immediate) => this.#sync(design, modules, immediate)
-      });
-      // The editor was cleared while this mount was still loading.
-      if (generation !== this.#generation) {
-        view.destroy();
-        return;
-      }
-      this.#view = view;
-      this.#editor = placeholder;
-      openSheets.add(this);
-    } catch (error) {
-      console.error(`${MODULE_ID} failed to open the design`, error);
-    }
-  }
-
-  /** The actor sheet submits on every change. Design controls must not trigger that. */
-  #seal(mount) {
-    if (mount.dataset.blueprintSealed) return;
-    mount.dataset.blueprintSealed = "1";
-    mount.addEventListener("change", (event) => event.stopPropagation());
-    mount.addEventListener("click", (event) => {
-      const button = event.target instanceof Element
-        ? event.target.closest("button")
-        : null;
-      if (button && button.getAttribute("type") === null) button.type = "button";
-    }, true);
-    mount.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter") return;
-      if (event.target instanceof HTMLTextAreaElement) return;
-      if (event.target instanceof HTMLInputElement) event.preventDefault();
-    });
-  }
-
-  /** The unsaved draft in the open editor, or null when the editor is closed. */
-  editingDesign() {
-    return this.#view?.draft() ?? null;
-  }
-
-  /** Replace the open draft with this design and cancel the debounced save of the previous draft. */
-  receiveDesign(design, modules) {
-    window.clearTimeout(this.#timer);
-    this.#timer = 0;
-    this.#view?.replace(design, modules ?? []);
-    this.#stored = JSON.stringify({
-      currentId: design.id,
-      designs: [design],
-      modules: modules ?? []
-    });
-  }
-
-  /** Drop the editor. A debounced draft is committed first, and the generation bump drops a mount still loading. */
-  #clear() {
-    // A running timer means a draft has yet to be written.
-    const pending = this.#timer ? this.#view?.draft() : null;
-    openSheets.delete(this);
-    this.#generation += 1;
-    window.clearTimeout(this.#timer);
-    this.#timer = 0;
-    this.#editor = null;
-    if (pending) void this.#commit(pending.design, pending.modules);
-    this.#view?.destroy();
-    this.#view = null;
-  }
-
-  /** The blueprint record stored on the actor, plus the actor name the editor shows. */
-  async #load() {
-    const blueprint = this.actor.system?.blueprint ?? {};
-    const record = {
-      currentId: blueprint.currentId ?? "",
-      designs: blueprint.designs ?? [],
-      modules: blueprint.modules ?? []
-    };
-    this.#stored = JSON.stringify(record);
-    return { ...record, actorName: this.actor.name ?? "" };
-  }
-
-  /** Schedule a design save. An immediate sync writes now, and a normal edit waits 300 ms so typing becomes one update. */
-  #sync(design, modules, immediate) {
-    window.clearTimeout(this.#timer);
-    /** Clear the debounce handle and write this draft. */
-    const run = () => {
-      this.#timer = 0;
-      void this.#commit(design, modules);
-    };
-    if (immediate) run();
-    else this.#timer = window.setTimeout(run, 300);
-  }
-
   /** Project the design, update spawned hulls, and paint the header fields from the result. */
   async #commit(design, modules) {
-    // The design is passed on its own, so the catalog carries the other hulls.
     const kept = (modules ?? []).filter((row) => row?.id !== design.id);
     const projection = await projectInstalled(
       this.actor,
       design,
       [design, ...kept],
-      this.actor.system?.spacecraft?.hullOptions ?? "",
+      "",
       {
         pushDesigns: true,
-        failure: "could not project the design",
-        beforeApply: (record) => {
-          this.#stored = JSON.stringify(record);
-        }
+        failure: "could not project the design"
       }
     );
-    // A failed projection leaves the header as it stands.
     if (!projection) return;
     this.#paint(projection);
+    deliverDesign(this.actor.id, design, kept);
   }
 
   /** Copy projected header values into the open inputs. The actor document already holds the saved record. */
@@ -863,16 +930,15 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     if (standard) standard.checked = projection.isStandardDesign;
   }
 
-  /** The open draft, or the stored current design, and the catalog of that design plus its modules. */
+  /** The open yard draft, or the stored current design, and the catalog of that design plus its modules. */
   #designSource() {
-    const blueprint = this.actor.system?.blueprint ?? {};
-    const live = this.editingDesign();
-    const stored = (blueprint.designs ?? []).find((design) =>
-      design.id === blueprint.currentId
-    ) ?? blueprint.designs?.[0] ?? null;
-    // The open draft is the design this render uses.
+    const record = blueprintRecord(this.actor);
+    const live = editingDesign(this.actor.id);
+    const stored = record.designs.find((design) =>
+      design.id === record.currentId
+    ) ?? record.designs[0] ?? null;
     const design = live?.design ?? stored;
-    const modules = (live?.modules ?? blueprint.modules ?? []).filter((row) =>
+    const modules = (live?.modules ?? record.modules ?? []).filter((row) =>
       row?.id !== design?.id
     );
     return { design, catalog: design ? [design, ...modules] : [] };
@@ -904,14 +970,14 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
   /** Installed modules and breakaway hulls, including nested breakaways. A nested hull's quantity is multiplied by each parent copy. */
   #carriedHulls(actor = this.actor, prefix = "", seen = new Set()) {
     const carried = [];
-    const design = actorDesign(actor);
+    const design = currentDesign(actor);
     if (design) {
       const held = [];
       for (const [actorId, entry] of Object.entries(actor?.system?.moduleBay ?? {})) {
         // A module entry for this same actor is passed over.
         if (actorId === actor?.id) continue;
         const other = game.actors?.get(actorId);
-        const moduleDesign = actorDesign(other);
+        const moduleDesign = currentDesign(other);
         // A module bay contributes when the actor's hull type is module.
         if (!other || moduleDesign?.hullType !== "module") continue;
         held.push({
@@ -922,13 +988,13 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       }
       for (const row of assignModuleBays(moduleBays(design), held).fitted) {
         const other = game.actors?.get(row.id);
-        const moduleDesign = actorDesign(other);
+        const moduleDesign = currentDesign(other);
         if (!moduleDesign) continue;
         carried.push({
           id: `${prefix}module:${row.id}`,
           design: moduleDesign,
           quantity: row.quantity,
-          catalog: [moduleDesign, ...(other.system?.blueprint?.modules ?? [])]
+          catalog: [moduleDesign, ...blueprintRecord(other).modules]
         });
       }
     }
@@ -939,7 +1005,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
       // This hull is already on the walk, which stops a join cycle.
       if (seen.has(actorId)) continue;
       const other = game.actors?.get(actorId);
-      const otherDesign = actorDesign(other);
+      const otherDesign = currentDesign(other);
       if (!other || !isBreakawayDesign(otherDesign)) continue;
       seen.add(actorId);
       // A detached hull stays on the list and contributes nothing until it is attached again.
@@ -950,7 +1016,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
         id: `${prefix}breakaway:${actorId}`,
         design: otherDesign,
         quantity,
-        catalog: [otherDesign, ...(other.system?.blueprint?.modules ?? [])]
+        catalog: [otherDesign, ...blueprintRecord(other).modules]
       });
       for (const row of nested) {
         // Each copy of the parent carries its own copy of the nested hull.
@@ -1236,12 +1302,9 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     const quantity = Math.max(1, Math.round(Number(bay[actorId]?.quantity) || 1));
     if (quantity > 1) bay[actorId] = { quantity: quantity - 1 };
     else delete bay[actorId];
-    // The saved design drops this module before the actor is deleted, so a refresh does not install it again.
-    this.receiveDesign(next, modules);
+    deliverDesign(this.actor.id, next, modules);
     await this.actor.update({
-      "system.blueprint.currentId": next.id,
-      "system.blueprint.designs": [next],
-      "system.blueprint.modules": modules,
+      ...blueprintRecordPatch({ currentId: next.id, designs: [next], modules }),
       "system.moduleBay": bay
     }, { render: false, diff: false, [SYNC_OPTION]: true });
     if (quantity <= 1) await deleteSpawned(child);
@@ -1253,7 +1316,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
   async #setBay(bay, actorId, quantity, options = {}) {
     // A null quantity deletes the Foundry key. replace writes the whole entry, and a quantity update sets that field.
     const change = quantity == null
-      ? { [`system.${bay}.-=${actorId}`]: null }
+      ? deleteFieldPatch(`system.${bay}`, actorId)
       : options.replace
       ? { [`system.${bay}.${actorId}`]: { quantity } }
       : { [`system.${bay}.${actorId}.quantity`]: quantity };
@@ -1265,9 +1328,10 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
 
   /** Project the saved current design, with installed modules and breakaways folded in. */
   #openProjection() {
-    const blueprint = this.actor.system?.blueprint;
-    const designs = blueprint?.designs ?? [];
-    const current = designs.find((design) => design.id === blueprint?.currentId);
+    const record = blueprintRecord(this.actor);
+    const current = record.designs.find((design) => design.id === record.currentId) ??
+      record.designs[0] ??
+      null;
     if (!current) return null;
     try {
       return withInstalledBreakaways(
@@ -1276,7 +1340,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
           this.actor,
           projectShip(
             current,
-            [...designs, ...(blueprint.modules ?? [])],
+            [...record.designs, ...record.modules],
             this.actor.system?.spacecraft?.hullOptions ?? ""
           ),
           current
@@ -1333,16 +1397,66 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     }
     const current = this.actor.system?.breakawayBay?.[actor.id];
     if (current && isBreakawayAttached(current)) return;
+    if (hasAttachedHulls(actor)) {
+      ui.notifications?.warn("That hull already has hulls attached.");
+      return;
+    }
+    const carrier = attachedCarrierId(actor, [...(game.actors?.contents ?? game.actors ?? [])]);
+    if (carrier && carrier !== this.actor.id) {
+      ui.notifications?.warn("That hull is already attached to another ship.");
+      return;
+    }
+    if (!canAttachBreakaway(this.actor, actor)) {
+      ui.notifications?.warn("That breakaway hull is in a different system.");
+      return;
+    }
+    const child = currentDesign(actor);
+    const { design, catalog } = this.#designSource();
+    const named = child
+      ? { ...child, name: String(actor.name ?? "").trim() || child.name }
+      : child;
+    const joined = addBreakawayToDesign(
+      design,
+      catalog.filter((row) => row?.id !== design?.id),
+      named,
+      { unique: true, extras: blueprintRecord(actor).modules ?? [] }
+    );
+    if (joined.error) {
+      ui.notifications?.warn(joined.error);
+      return;
+    }
+    const index = (joined.design.breakawayHulls ?? []).length - 1;
+    await actor.update({
+      [`flags.${MODULE_ID}.breakawayParent`]: this.actor.id,
+      [`flags.${MODULE_ID}.breakawayDesign`]: named?.id,
+      [`flags.${MODULE_ID}.breakawayIndex`]: Math.max(0, index)
+    }, { render: false, [SYNC_OPTION]: true });
     const quantity = Math.max(1, Math.round(Number(current?.quantity) || 1));
-    await this.#setBreakaway(actor.id, { quantity, attached: true });
+    await this.actor.update({
+      ...blueprintRecordPatch({
+        currentId: joined.design.id,
+        designs: [joined.design],
+        modules: joined.modules
+      }),
+      [`system.breakawayBay.${actor.id}`]: { quantity, attached: true }
+    }, { render: false, diff: false, [SYNC_OPTION]: true });
+    deliverDesign(this.actor.id, joined.design, joined.modules);
+    await shareAttachedSystems(this.actor);
+    await this.#resyncInstalled();
   }
 
   /** Mark a listed hull attached and fold it into the combined ship. */
   async #attachBreakaway(actorId) {
     const current = this.actor.system?.breakawayBay?.[actorId];
     if (!current || isBreakawayAttached(current)) return;
+    const child = game.actors?.get?.(actorId);
+    if (child && !canAttachBreakaway(this.actor, child)) {
+      ui.notifications?.warn("That breakaway hull is in a different system.");
+      return;
+    }
     const quantity = Math.max(1, Math.round(Number(current.quantity) || 1));
     await this.#setBreakaway(actorId, { quantity, attached: true });
+    await shareAttachedSystems(this.actor);
   }
 
   /** Mark a listed hull detached. The card stays so it can be attached again. */
@@ -1356,7 +1470,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
   /** Write one breakaway list entry. A null entry removes the hull from the list. */
   async #setBreakaway(actorId, entry) {
     const change = entry == null
-      ? { [`system.breakawayBay.-=${actorId}`]: null }
+      ? deleteFieldPatch("system.breakawayBay", actorId)
       : {
         [`system.breakawayBay.${actorId}`]: {
           quantity: Math.max(1, Math.round(Number(entry.quantity) || 1)),
@@ -1394,12 +1508,9 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
     const modules = catalog.filter((row) => row?.id !== next.id);
     const bay = { ...(this.actor.system?.breakawayBay ?? {}) };
     delete bay[actorId];
-    // The saved design drops this hull before the actor is deleted, so a refresh does not join it again.
-    this.receiveDesign(next, modules);
+    deliverDesign(this.actor.id, next, modules);
     await this.actor.update({
-      "system.blueprint.currentId": next.id,
-      "system.blueprint.designs": [next],
-      "system.blueprint.modules": modules,
+      ...blueprintRecordPatch({ currentId: next.id, designs: [next], modules }),
       "system.breakawayBay": bay
     }, { render: false, diff: false, [SYNC_OPTION]: true });
     await deleteSpawned(child);
@@ -1478,7 +1589,7 @@ export class BlueprintShipSheet extends MgT2ActorSheet {
   /** Write one dock list entry. A null entry removes the ship from the list. */
   async #setDock(actorId, entry) {
     const change = entry == null
-      ? { [`system.docks.-=${actorId}`]: null }
+      ? deleteFieldPatch("system.docks", actorId)
       : {
         [`system.docks.${actorId}`]: {
           quantity: Math.max(1, Math.round(Number(entry.quantity) || 1)),
@@ -1542,8 +1653,14 @@ function storedPlace(value) {
   };
 }
 
-/** Redraw each open blueprint sheet when the selected astrogation system changes. */
+/** Redraw each open blueprint sheet when the selected astrogation system or bank accounts change. */
 Hooks.on("traveller-astrogation.selection", () => {
+  for (const sheet of openSheets) {
+    if (sheet.rendered) sheet.render(false);
+  }
+});
+
+Hooks.on(BANK_REFRESH_HOOK, () => {
   for (const sheet of openSheets) {
     if (sheet.rendered) sheet.render(false);
   }
@@ -1556,41 +1673,29 @@ const MODULE_NOTE = {
   full: "Every module bay of this size already holds a module."
 };
 
-/** A Mongoose spacecraft or a blueprint ship. */
-function isShipActor(actor) {
-  return actor?.type === "spacecraft" || actor?.type === SHIP_TYPE;
-}
-
-/** The design selected on the actor, or the first saved design when that id is absent. */
-function actorDesign(actor) {
-  const blueprint = actor?.system?.blueprint ?? {};
-  const designs = blueprint.designs ?? [];
-  return designs.find((design) => design.id === blueprint.currentId) ?? designs[0] ?? null;
-}
-
-/** A blueprint ship whose current design has hull type module. */
+/** A managed ship whose current design has hull type module. */
 function isModuleBlueprint(actor) {
-  return actor?.type === SHIP_TYPE && actorDesign(actor)?.hullType === "module";
+  return isManagedShip(actor) && currentDesign(actor)?.hullType === "module";
 }
 
-/** A blueprint ship whose current design is a breakaway hull. */
+/** A managed ship whose current design is a breakaway hull. */
 function isBreakawayBlueprint(actor) {
-  return actor?.type === SHIP_TYPE && isBreakawayDesign(actorDesign(actor));
+  return isManagedShip(actor) && isBreakawayDesign(currentDesign(actor));
 }
 
 /** Fold installed module actors into the ship projection. Only copies that match a bay contribute. */
-export function withInstalledModules(actor, projection, design) {
-  const bays = moduleBays(design ?? actorDesign(actor));
+function withInstalledModules(actor, projection, design) {
+  const bays = moduleBays(design ?? currentDesign(actor));
   const bay = actor?.system?.moduleBay ?? {};
   const held = [];
   for (const [actorId, entry] of Object.entries(bay)) {
     // A module entry for this same actor is passed over.
     if (actorId === actor?.id) continue;
     const other = game.actors?.get(actorId);
-    const moduleDesign = actorDesign(other);
+    const moduleDesign = currentDesign(other);
     // A bay entry contributes when the actor is a module blueprint.
     if (!other || moduleDesign?.hullType !== "module") continue;
-    const catalog = [moduleDesign, ...(other.system?.blueprint?.modules ?? [])];
+    const catalog = [moduleDesign, ...blueprintRecord(other).modules];
     held.push({
       id: actorId,
       tons: shipTons(other),
@@ -1613,9 +1718,9 @@ export function withInstalledModules(actor, projection, design) {
 }
 
 /** Fold breakaway actors into the ship. A hull is joined once, including hulls it carries. */
-export function withInstalledBreakaways(actor, projection, seen = new Set()) {
+function withInstalledBreakaways(actor, projection, seen = new Set()) {
   // Joined hulls fold in when this design is a breakaway hull.
-  if (!isBreakawayDesign(actorDesign(actor))) return projection;
+  if (!isBreakawayDesign(currentDesign(actor))) return projection;
   // This walk's own copy of the seen set. Nested hulls share it, so each hull is joined once.
   const claimed = new Set(seen);
   if (actor?.id) claimed.add(actor.id);
@@ -1626,10 +1731,10 @@ export function withInstalledBreakaways(actor, projection, seen = new Set()) {
     // A detached hull stays listed and is left out of the combined ship.
     if (!isBreakawayAttached(entry)) continue;
     const other = game.actors?.get(actorId);
-    const design = actorDesign(other);
+    const design = currentDesign(other);
     if (!other || !isBreakawayDesign(design)) continue;
     claimed.add(actorId);
-    const catalog = [design, ...(other.system?.blueprint?.modules ?? [])];
+    const catalog = [design, ...blueprintRecord(other).modules];
     let nested;
     try {
       nested = projectShip(
@@ -1652,11 +1757,6 @@ export function withInstalledBreakaways(actor, projection, seen = new Set()) {
     });
   }
   return applyBreakaways(projection, joined);
-}
-
-/** A list entry is attached unless it was explicitly detached. Entries saved before that flag stay joined. */
-export function isBreakawayAttached(entry) {
-  return entry?.attached !== false;
 }
 
 /** A dock entry occupies a bay unless it was explicitly launched. Entries saved before that flag stay docked. */
@@ -1701,11 +1801,6 @@ function sameTons(left, right) {
   const bay = Math.round((Number(right) || 0) * 100);
   const module = Math.round((Number(left) || 0) * 100);
   return bay > 0 && module === bay;
-}
-
-/** True when the flag key names a fuel-cargo container, including a module prefix or a further tank. */
-function isFuelCargoKey(key) {
-  return /(^|:)fuel-cargo(:|$)/.test(String(key ?? ""));
 }
 
 /** The ship sheet adds fuel hardware to fuel and cargo hardware to cargo. Match each container's system to its status before that sum. */
@@ -1811,11 +1906,6 @@ function placeFuelCargo(context) {
   ) / 1000;
 }
 
-/** The hold id on a cargo lot, from the flags object or from getFlag on a live item. */
-function cargoHold(item) {
-  return item?.flags?.[MODULE_ID]?.hold ?? item?.getFlag?.(MODULE_ID, "hold") ?? "";
-}
-
 /** Sum cargo lots into the load object the drive and jump formulas consume. */
 function cargoLoad(actor) {
   const held = [];
@@ -1856,11 +1946,6 @@ function driveRating(actor, system) {
   return rating;
 }
 
-/** True when the key is cargo-handling gear. Its tons are fittings, counted in displacement. */
-function isCargoHandling(key) {
-  return key.startsWith("handling:") || key.includes(":handling:");
-}
-
 /** Module fittings sit inside the reserved modular hull, so their tons are not counted again. */
 function releaseEnclosed(context, projection) {
   const enclosed = Number(projection?.enclosedTons) || 0;
@@ -1871,39 +1956,21 @@ function releaseEnclosed(context, projection) {
   ) / 1000;
 }
 
-/** One capacity line per hold. External holds do not consume internal displacement. */
+/** One capacity line per hold, ordered identically to cargo allocation. External holds do not consume internal displacement. */
 function presentCargoSpaces(context) {
-  const internal = { key: "cargo", name: "Cargo Hold", capacity: 0 };
-  const external = [];
-  let outside = 0;
-  let fittings = 0;
-  for (const item of context.cargoItems ?? []) {
-    const key = String(item?.flags?.[MODULE_ID]?.key ?? "");
-    if (isCargoHandling(key)) {
-      fittings += Number(item.system?.hardware?.tons) || 0;
-      continue;
-    }
-    const kind = cargoSpaceKind(key);
-    const capacity = Number(item.system?.hardware?.rating) || 0;
-    if (kind === "internal") {
-      internal.name = item.name || "Cargo Hold";
-      internal.capacity = capacity;
-    // Breakaway cargo keeps its own line, and its capacity stays in this displacement.
-    } else if (kind === "breakaway") {
-      external.push({ key, name: item.name || "Breakaway cargo", capacity });
-    // External, jump-net, and planetary capacity sit outside the hull.
-    } else if (kind) {
-      outside += capacity;
-      external.push({ key, name: item.name || kind, capacity });
-    }
-  }
-  const spaces = [internal, ...external];
-  const used = new Map(spaces.map((space) => [space.key, 0]));
+  const { specs, outside, fittings } = collectCargoSpaceSpecs(
+    context.hardware ?? context.cargoItems ?? []
+  );
+  const held = (context.cargo ?? []).map((lot) => ({
+    hold: cargoHold(lot),
+    tons: Number(lot.system?.quantity) || 0
+  }));
+  const spaces = measureCargoSpaces(specs, held);
+  const spaceKeys = new Set(spaces.map((space) => space.key));
   for (const lot of context.cargo ?? []) {
     const flagged = String(cargoHold(lot));
     // A lot counts against a hold id that matches a space, and an unmatched id counts as internal cargo.
-    const key = used.has(flagged) ? flagged : "cargo";
-    used.set(key, (used.get(key) ?? 0) + (Number(lot.system?.quantity) || 0));
+    const key = spaceKeys.has(flagged) ? flagged : "cargo";
     lot.holdChoices = spaces.map((space) => ({
       key: space.key,
       name: space.name,
@@ -1912,14 +1979,11 @@ function presentCargoSpaces(context) {
     // The hold picker appears when the ship lists more than one hold.
     lot.showHold = spaces.length > 1;
   }
-  context.cargoSpaces = spaces.map((space) => {
-    const spaceUsed = Math.round((used.get(space.key) ?? 0) * 100) / 100;
-    return {
-      ...space,
-      used: spaceUsed,
-      remaining: Math.round((space.capacity - spaceUsed) * 10) / 10
-    };
-  });
+  context.cargoSpaces = spaces.map((space) => ({
+    ...space,
+    used: Math.round(space.used * 100) / 100,
+    remaining: Math.round(space.remaining * 10) / 10
+  }));
   // External hold capacity comes out of displacement. Handling-gear tons go back in.
   if (outside <= 0 && fittings <= 0) return;
   context.dtonsUsed = Math.round(
@@ -1976,7 +2040,7 @@ function paintJumpRating(context, rating) {
 /** Fill the jump fuel line for the current rating and the loaded displacement. */
 function presentJumpFuel(context, actor, projection, load) {
   const requirements = context.fuelRequirements;
-  const design = actorDesign(actor);
+  const design = currentDesign(actor);
   const ship = context.system?.spacecraft;
   if (!requirements || !design || !ship) return;
   const hull = Number(projection?.dtons) || Number(ship.dtons) || design.hullTons;
@@ -1995,11 +2059,11 @@ function presentJumpFuel(context, actor, projection, load) {
     requirements.jumpFuel = breakawayJumpFuel(projection, jump, mass);
     return;
   }
-  const blueprint = actor.system?.blueprint ?? {};
+  const record = blueprintRecord(actor);
   // The design formula supplies jump fuel when the projection is empty.
   requirements.jumpFuel = jumpFuelUse(
     design,
-    [design, ...(blueprint.designs ?? []), ...(blueprint.modules ?? [])],
+    [design, ...record.designs, ...record.modules],
     jump,
     // A zero displacement uses the hull tons in the design formula.
     mass || hull
@@ -2008,7 +2072,7 @@ function presentJumpFuel(context, actor, projection, load) {
 
 /** Put the load-adjusted jump and maneuver ratings on the sheet, and save them when they differ from the stored ship. */
 function applyLoadedDrives(context, actor, installed, load, combined) {
-  const design = actorDesign(actor);
+  const design = currentDesign(actor);
   const ship = context.system?.spacecraft;
   if (!design || !ship) return;
   // Joined hulls take a shared rating from the combined ship and this load.

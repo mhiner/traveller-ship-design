@@ -1,7 +1,5 @@
 import { MODULE_ID, SYNC_OPTION } from "./constants.mjs";
-
-/** Header fields that belong to the design. Fuel, flags, and cash do not. */
-const HEADER_FIELDS = ["dtons", "tl", "type", "configuration", "hullOptions", "isStandardDesign"];
+import { blueprintRecordPatch } from "./blueprint.mjs";
 
 /** Keep current fuel inside the tank. Missing numbers become zero. A missing cap leaves the amount. */
 export function clampFuel(value, max) {
@@ -11,29 +9,6 @@ export function clampFuel(value, max) {
   const cap = Number(max);
   if (!Number.isFinite(cap)) return held;
   return Math.min(Math.max(0, cap), held);
-}
-
-/** True when this update edits the design header or the actor name, so the ship must be reprojected. */
-export function touchesHeader(changes) {
-  if (!changes || typeof changes !== "object") return false;
-  if (Object.prototype.hasOwnProperty.call(changes, "name")) return true;
-  const ship = changes.system?.spacecraft;
-  if (!ship || typeof ship !== "object") return false;
-  return HEADER_FIELDS.some((key) => Object.prototype.hasOwnProperty.call(ship, key));
-}
-
-/** The design header currently stored on the actor. A blank type is left blank. */
-export function readHeader(actor) {
-  const ship = actor.system?.spacecraft ?? {};
-  return {
-    name: actor.name ?? "",
-    dtons: Number(ship.dtons) || 0,
-    tl: Number(ship.tl) || 0,
-    type: typeof ship.type === "string" ? ship.type : "",
-    configuration: ship.configuration ?? "standard",
-    hullOptions: ship.hullOptions ?? "",
-    isStandardDesign: Boolean(ship.isStandardDesign)
-  };
 }
 
 /**
@@ -73,9 +48,7 @@ export async function applyProjection(actor, projection, blueprint, options = {}
   const hitsMax = projection.hitsMax;
   // diff drops keys that already match, so an unchanged ship does not write.
   const update = {
-    "system.blueprint.currentId": blueprint.currentId,
-    "system.blueprint.designs": blueprint.designs,
-    "system.blueprint.modules": blueprint.modules,
+    ...blueprintRecordPatch(blueprint),
     "system.hits.max": hitsMax,
     "system.hits.value": Math.max(0, hitsMax - damage),
     "system.settings.autoHits": false,

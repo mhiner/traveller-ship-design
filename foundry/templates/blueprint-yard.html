@@ -1,0 +1,15 @@
+<div class="blueprint-yard">
+    <div class="blueprint-yard-toolbar">
+        <span class="blueprint-yard-bound">{{boundLabel}}</span>
+        <button type="button" data-action="importDesign">Import</button>
+        <button type="button" data-action="exportDesign">Export</button>
+        <input type="file" class="blueprint-yard-import" accept="application/json,.json" hidden>
+        <button type="button" data-action="loadBlueprint">Load Blueprint</button>
+        <button type="button" data-action="saveBlueprint">Save as Blueprint</button>
+        <button type="button" data-action="copyBlueprint">Copy Blueprint</button>
+        <button type="button" data-action="createShip">Create ship</button>
+        <button type="button" data-action="loadShip">Load ship</button>
+        <button type="button" data-action="updateShip" {{#unless bound}}disabled{{/unless}}>Update ship</button>
+    </div>
+    <div class="blueprint-mount"></div>
+</div>

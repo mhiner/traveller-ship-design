@@ -13,6 +13,7 @@ import {
   moduleFitsBay,
   modularHullMaxTons,
   MODULE_COST_PER_TON,
+  NON_GRAVITY_HULL_MAX_TONS,
   PRESSURE_HULL_ARMOUR,
   solarCoatingQuote,
 } from "../catalog/hull.ts";
@@ -67,7 +68,7 @@ export function buildHull(
     techLevel,
     rating,
   } = facts;
-  const basePower = moduleHull ? 0 : Math.round(hullTons * BASE_POWER_PER_TON);
+  let basePower = moduleHull ? 0 : Math.round(hullTons * BASE_POWER_PER_TON);
   const configuredCost = moduleHull
     ? round3(round3(hullTons * MODULE_COST_PER_TON) * configuration.cost)
     : configuration.pricePerTon == null
@@ -183,6 +184,28 @@ export function buildHull(
           );
         }
       }
+      continue;
+    }
+    if (kind.id === "nonGravity") {
+      const sized = Math.max(hullTons, Math.round(Number(design.hullTons) || 0));
+      if (sized > NON_GRAVITY_HULL_MAX_TONS) {
+        errors.push(
+          `A non-gravity hull cannot exceed ${
+            NON_GRAVITY_HULL_MAX_TONS.toLocaleString("en-US")
+          } tons.`,
+        );
+      }
+      const hullLine = lines.find((line) => line.role === "hull");
+      const hullCost = hullLine?.cost ?? 0;
+      const half = round2(hullCost / 2);
+      basePower = Math.round(basePower / 2);
+      if (hullLine) hullLine.power = basePower;
+      lines.push(sheetLine("hullOption", {
+        name: kind.label,
+        tons: 0,
+        cost: round2(half - hullCost),
+        option: kind.id,
+      }));
       continue;
     }
     if (kind.id === "pressure") {

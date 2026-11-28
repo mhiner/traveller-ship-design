@@ -1,7 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { describe, it } from "@std/testing/bdd";
 import { exportStatBlocks } from "./combined.ts";
-import { blankDesign, evaluateDesign } from "./design.ts";
+import { blankDesign, blankModule, evaluateDesign } from "./design.ts";
 import { shipStatHtml, shipStatsHtml, statHtmlFilename } from "./statblock.ts";
 import { STANDARD_DESIGNS } from "./templates.ts";
 
@@ -34,7 +34,7 @@ describe("ship stat html", () => {
     assert(html.includes("Cr4,353/month"));
     assert(html.includes("Basic Ship Systems"));
     assert(html.includes("Jump Drive"));
-    assert(html.includes("Hull <strong>80</strong>"));
+    assert(html.includes("Hull: 80"));
     assert(html.includes("Pilot, Astrogator, Engineer, Medic, Steward"));
     assertEquals(statHtmlFilename(trader.name), "far-trader.html");
   });
@@ -126,5 +126,18 @@ describe("ship stat html", () => {
     assert(html.includes("Breakaway Hull (Pod x2)"));
     assert(html.startsWith("<!DOCTYPE html>"));
     assertEquals(html.match(/<style>/g)?.length, 1);
+  });
+
+  it("omits the crew sidebar on a module hull", () => {
+    const pod = blankModule("pod");
+    pod.name = "Cargo pod";
+    pod.hullTons = 30;
+    const html = shipStatHtml(pod, evaluateDesign(pod));
+    assert(html.includes("<h1>Cargo pod</h1>"));
+    assert(!html.includes("<aside>"));
+    assert(!html.includes("Crew:"));
+    assert(!html.includes("Running Costs"));
+    assert(!html.includes("Power Requirements"));
+    assert(html.includes("layout-table"));
   });
 });

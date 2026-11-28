@@ -16,6 +16,43 @@ export interface ExternalLoad {
   clamped: number;
 }
 
+/** Category of a cargo space on a ship actor. */
+export type CargoSpaceCategory =
+  | "internal"
+  | "breakaway"
+  | "container"
+  | "external"
+  | "jumpNet"
+  | "planetaryNet";
+
+/** One cargo space defined on a ship actor before measuring stowed lots. */
+export interface CargoSpaceSpec {
+  key: string;
+  name: string;
+  capacity: number;
+  kind: CargoSpaceCategory;
+}
+
+/** Measured capacity, usage, and available free space of one cargo space. */
+export interface CargoSpaceState extends CargoSpaceSpec {
+  used: number;
+  /** Capacity minus used tons; may be negative if manually overfilled. */
+  remaining: number;
+  /** Non-negative free tons available when stowing new cargo. */
+  available: number;
+}
+
+/** Tons assigned to a specific cargo space key. */
+export interface CargoAllocation {
+  hold: string;
+  tons: number;
+}
+
+/** True when a hardware flag key names a collapsible tank or fuel/cargo container. */
+export function isFuelCargoKey(key: string | undefined): boolean {
+  return /(^|:)fuel-cargo(:|$)/.test(String(key ?? ""));
+}
+
 /** Which cargo space a hardware key represents. Internal cargo is the ship's own hold. */
 export function cargoSpaceKind(
   key: string | undefined
@@ -138,4 +175,110 @@ export function jumpFuelUse(
   // A missing displacement scales the fuel by jump rating alone.
   const scale = hull > 0 && shown > 0 ? shown / hull : 1;
   return Math.round(sheet.jumpFuel * (want / rated) * scale * 100) / 100;
+}
+
+const SPACE_KIND_ORDER: Record<CargoSpaceCategory, number> = {
+  internal: 0,
+  breakaway: 1,
+  container: 2,
+  external: 3,
+  jumpNet: 4,
+  planetaryNet: 5
+};
+
+/**
+ * Orders cargo spaces consistently (internal, breakaway, inactive container, external mount, jump net, planetary net)
+ * and measures used, remaining, and available tons against stowed cargo items.
+ */
+export function measureCargoSpaces(
+  spaces: readonly CargoSpaceSpec[],
+  held: readonly { hold?: string; tons: number }[]
+): CargoSpaceState[] {
+  const ordered = spaces
+    .map((space, index) => ({ space, index }))
+    .sort((left, right) => {
+      const rank = (SPACE_KIND_ORDER[left.space.kind] ?? 99) - (SPACE_KIND_ORDER[right.space.kind] ?? 99);
+      return rank !== 0 ? rank : left.index - right.index;
+    })
+    .map((entry) => entry.space);
+  const used = new Map(ordered.map((space) => [space.key, 0]));
+  for (const row of held) {
+    const tons = Number.isFinite(row.tons) ? Math.max(0, row.tons) : 0;
+    if (tons <= 0) continue;
+    const flagged = String(row.hold ?? "");
+    const key = used.has(flagged) ? flagged : "cargo";
+    used.set(key, (used.get(key) ?? 0) + tons);
+  }
+  return ordered.map((space) => {
+    const capacity = Number.isFinite(space.capacity) ? Math.max(0, Math.round(space.capacity * 1000) / 1000) : 0;
+    const spaceUsed = Math.round((used.get(space.key) ?? 0) * 1000) / 1000;
+    const remaining = Math.round((capacity - spaceUsed) * 1000) / 1000;
+    return {
+      ...space,
+      capacity,
+      used: spaceUsed,
+      remaining,
+      available: Math.max(0, remaining)
+    };
+  });
+}
+
+/**
+ * Total whole tons of speculative goods that fit across all cargo spaces.
+ * Each space contributes whole integer tons so split speculative stacks remain >= 1 ton each.
+ */
+export function speculativeCargoCapacity(
+  spaces: readonly Pick<CargoSpaceState, "available">[]
+): number {
+  let total = 0;
+  for (const space of spaces) {
+    const free = Number(space.available) || 0;
+    total += Math.max(0, Math.floor(free + 1e-9));
+  }
+  return total;
+}
+
+/**
+ * Places whole tons of speculative goods into the first available cargo space(s), splitting across spaces in order.
+ * Returns null when total available whole-ton capacity across all spaces is less than `tons`.
+ */
+export function allocateSpeculativeCargo(
+  spaces: readonly Pick<CargoSpaceState, "key" | "available">[],
+  tons: number
+): CargoAllocation[] | null {
+  const amount = Number(tons);
+  const whole = Math.trunc(amount);
+  if (!Number.isFinite(amount) || whole <= 0 || Math.abs(amount - whole) > 1e-9) {
+    return null;
+  }
+  let left = whole;
+  const plan: CargoAllocation[] = [];
+  for (const space of spaces) {
+    const room = Math.max(0, Math.floor((Number(space.available) || 0) + 1e-9));
+    if (room <= 0) continue;
+    const take = Math.min(left, room);
+    plan.push({ hold: space.key, tons: take });
+    left -= take;
+    if (left === 0) break;
+  }
+  return left === 0 ? plan : null;
+}
+
+/**
+ * Places a freight or mail lot whole into the first cargo space that can contain the entire tonnage.
+ * Freight cannot be split across spaces; returns null when no single space has enough free capacity.
+ */
+export function allocateFreightCargo(
+  spaces: readonly Pick<CargoSpaceState, "key" | "available">[],
+  tons: number
+): CargoAllocation | null {
+  const amount = Math.round((Number(tons) || 0) * 1000) / 1000;
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  for (const space of spaces) {
+    const free = Number(space.available) || 0;
+    if (free + 1e-9 >= amount) {
+      return { hold: space.key, tons: amount };
+    }
+  }
+  return null;
 }

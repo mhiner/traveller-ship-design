@@ -18,12 +18,12 @@ import { ADDITIONAL_SENSORS, SENSORS } from "../../src/catalog/sensors.ts";
 import { AMENITIES, CARGO_GEAR, DRONE_SET_SIZE, DRONES, EXTERNAL_SYSTEMS, FITTINGS, WORK_SPACES, 
   amenityCost, amenityPower, amenityTons, forcedLinkageAt, roboticsAvatarChair, roboticsDroneController,
   roboticsFabricator, roboticsSwarmController } from "../../src/catalog/fittings.ts";
-import { ARMOUR, CONFIGURATIONS, HULL_OPTIONS, type ConfigurationId, type HullOptionId, solarCoatingQuote } from "../../src/catalog/hull.ts";
+import { ARMOUR, HULL_OPTIONS, solarCoatingQuote } from "../../src/catalog/hull.ts";
 import { BARBETTE_WEAPONS, MOUNT_KINDS, mountLineName, POPUP_MOUNT, TURRET_WEAPONS } from "../../src/catalog/weapons.ts";
 import { containerCapacities } from "../../src/evaluate/drives.ts";
 import { weaponCombat } from "./weapons.ts";
 import { SHIP_CLASSIFICATIONS, type ShipClassification } from "../../src/classification.ts";
-import { type AdvancedDesign, type DesignLine, blankDesign, evaluateDesign } from "../../src/design.ts";
+import { type AdvancedDesign, type DesignLine, evaluateDesign } from "../../src/design.ts";
 import { type DesignShipStats, shipDesignFromAdvanced } from "../../src/toShipDesign.ts";
 import { resolveAmenities, resolveCargoGear, resolveDrones, resolveExternalSystems, resolveWorkSpaces } from "../../src/resolve.ts";
 import { countedName } from "../../src/evaluate/shared.ts";
@@ -38,20 +38,8 @@ const OPTION_TO_ACTOR: Record<string, string> = {
   stealthEnhanced: "enhancedStealth",
   stealthAdvanced: "advancedStealth",
   adjustable: "adjustableHull",
-  adjustable15: "adjustableHull15"
-};
-
-/** Actor tokens read back into design hull-option ids. */
-const ACTOR_TO_OPTION: Record<string, HullOptionId> = {
-  heatShielding: "heat",
-  radiationShielding: "radiation",
-  reflec: "reflec",
-  basicStealth: "stealth",
-  improvedStealth: "stealthImproved",
-  enhancedStealth: "stealthEnhanced",
-  advancedStealth: "stealthAdvanced",
-  adjustableHull: "adjustable",
-  adjustableHull15: "adjustable15"
+  adjustable15: "adjustableHull15",
+  nonGravity: "nonGravity"
 };
 
 /** Stock token left over from when solar coating was a hull pill. */
@@ -64,9 +52,6 @@ const MANAGED_HULL_TOKENS = new Set([
   "moduleHull",
   ...Object.values(OPTION_TO_ACTOR)
 ]);
-
-/** Configuration ids the design catalog accepts. */
-const CONFIGURATION_IDS = new Set(CONFIGURATIONS.map((row) => row.id));
 
 /** Label, power, cost, and tech level for each turret and barbette weapon. */
 const WEAPON_LABELS = new Map<
@@ -99,18 +84,6 @@ const BRIDGE_TYPES: Record<string, string> = {
   small: "small",
   command: "command"
 };
-
-/** Header fields the actor can edit. Hull options arrive as a space-separated token string. */
-export interface ShipHeader {
-  name: string;
-  dtons: number;
-  tl: number;
-  /** Actor type field. One of the ship classifications, when it is recognized. */
-  type?: string;
-  configuration: string;
-  hullOptions: string;
-  isStandardDesign: boolean;
-}
 
 /** One installed program. Cost is stored in credits. */
 export interface ShipSoftware {
@@ -246,14 +219,6 @@ function shipClassification(value: string): ShipClassification {
 /** Actor configuration id. The design's distributed hull is the actor's dispersed hull. */
 function configurationToActor(id: string): string {
   return id === "distributed" ? "dispersed" : id;
-}
-
-/** Design configuration id. The actor's dispersed hull is the design's distributed hull. */
-function configurationToDesign(id: string): ConfigurationId | null {
-  const designId = id === "dispersed" ? "distributed" : id;
-  return CONFIGURATION_IDS.has(designId as ConfigurationId)
-    ? designId as ConfigurationId
-    : null;
 }
 
 /** Armour included by the hull configuration. Planetoid hulls include 2 and buffered hulls include 4. */
@@ -1111,53 +1076,4 @@ function addMounts(pieces: ShipPiece[], design: AdvancedDesign) {
       attaches
     });
   }
-}
-
-/** Copy header edits onto the open design, leaving unmapped hull options in place. */
-export function designFromHeader(
-  current: AdvancedDesign | null,
-  header: ShipHeader
-): AdvancedDesign {
-  const design = current ? structuredClone(current) : blankDesign();
-  const name = header.name.trim();
-  // A blank header name leaves the design name in place.
-  if (name) design.name = name;
-  if (Number.isFinite(header.dtons) && header.dtons > 0) {
-    design.hullTons = Math.round(header.dtons);
-  }
-  if (Number.isFinite(header.tl)) design.techLevel = Math.round(header.tl);
-  design.standardDesign = header.isStandardDesign;
-  const configuration = configurationToDesign(header.configuration);
-  if (configuration) design.configuration = configuration;
-  const tokens = header.hullOptions.split(/\s+/).filter(Boolean);
-  // Light, reinforced, and module are exclusive. Clearing those tokens returns the hull to standard.
-  if (tokens.includes("light")) design.hullType = "light";
-  else if (tokens.includes("reinforced")) design.hullType = "reinforced";
-  else if (tokens.includes("moduleHull")) design.hullType = "module";
-  else if (
-    design.hullType === "light" || design.hullType === "reinforced" ||
-    design.hullType === "module"
-  ) {
-    design.hullType = "standard";
-  }
-  // A mapped option stays while its actor token is still in the header.
-  const next = (design.hullOptions ?? []).filter((option) => {
-    const token = OPTION_TO_ACTOR[option.kind];
-    return !token || tokens.includes(token);
-  });
-  for (const [token, kind] of Object.entries(ACTOR_TO_OPTION)) {
-    if (!tokens.includes(token)) continue;
-    if (next.some((option) => OPTION_TO_ACTOR[option.kind] === token)) continue;
-    next.push({ id: kind, kind });
-  }
-  design.hullOptions = next;
-  // A module hull is classified as Other.
-  if (design.hullType === "module") design.classification = "Other";
-  else if (
-    header.type !== undefined &&
-    (SHIP_CLASSIFICATIONS as readonly string[]).includes(header.type)
-  ) {
-    design.classification = header.type as ShipClassification;
-  }
-  return design;
 }

@@ -1,5 +1,7 @@
-import { MODULE_ID, SYNC_OPTION } from "./constants.mjs";
-import { appendCarriedLots, listMarket, placeKey } from "../dist/blueprint.js";
+import { BlueprintApp, MODULE_ID, SYNC_OPTION } from "./constants.mjs";
+import { depositShipFunds, withdrawShipFunds } from "./bank.mjs";
+import { shipCargoSpaces } from "./cargo-spaces.mjs";
+import { allocateSpeculativeCargo, appendCarriedLots, listMarket, placeKey, speculativeCargoCapacity, tradeGoodDescription } from "../dist/blueprint.js";
 
 // Speculative-goods window.
 const MARKET_TEMPLATE = `modules/${MODULE_ID}/templates/market.html`;
@@ -210,7 +212,7 @@ export async function clearMarket(actor) {
   await item.update({
     [`flags.${MODULE_ID}.market`]: { sector: "", hex: "", name: "", lots: [] }
   }, { [SYNC_OPTION]: true });
-  apps.get(actor.id)?.render(false);
+  apps.get(actor.id)?.render();
 }
 
 /**
@@ -359,16 +361,10 @@ async function withCarriedLots(actor, record) {
 }
 
 /**
- * Empty cargo space, in tons.
- * spacecraft.cargo is the hold, and each cargo item's quantity is tons already filled.
+ * Total whole tons of speculative goods that fit across all cargo spaces on `actor`.
  */
 function freeTons(actor) {
-  let free = Number(actor.system?.spacecraft?.cargo) || 0;
-  for (const item of actor.items ?? []) {
-    if (item.type !== "cargo") continue;
-    free -= Number(item.system?.quantity) || 0;
-  }
-  return free;
+  return speculativeCargoCapacity(shipCargoSpaces(actor));
 }
 
 /**
@@ -483,7 +479,7 @@ function sellOffer(actor, item) {
  * Opens the tonnage prompt and resolves with the chosen whole tons.
  * Dismissing the dialog resolves null.
  */
-function askTons({ title, name, price, max, detail, verb, priceLabel }) {
+function askTons({ title, name, price, max, detail, verb, priceLabel, rejectOverMax, overMaxMessage }) {
   return new Promise((resolve) => {
     const id = foundry.utils.randomID?.() ?? String(Date.now());
     new TonsDialog({
@@ -495,8 +491,10 @@ function askTons({ title, name, price, max, detail, verb, priceLabel }) {
       detail,
       verb,
       priceLabel,
+      rejectOverMax: Boolean(rejectOverMax),
+      overMaxMessage,
       resolve
-    }).render(true);
+    }).render({ force: true });
   });
 }
 
@@ -504,32 +502,38 @@ function askTons({ title, name, price, max, detail, verb, priceLabel }) {
  * Prompt for how many tons to buy or sell.
  * The first call to finish resolves the promise.
  */
-class TonsDialog extends Application {
+class TonsDialog extends BlueprintApp {
+  static DEFAULT_OPTIONS = {
+    classes: ["traveler-blueprint-app"],
+    tag: "div",
+    window: {
+      resizable: false
+    },
+    position: {
+      width: 380,
+      height: "auto"
+    }
+  };
+
+  static PARTS = {
+    body: {
+      template: TONS_TEMPLATE
+    }
+  };
+
   /**
    * Stores the prompt and leaves the promise unsettled until finish runs.
    */
   constructor(spec) {
-    super({ id: spec.id, title: spec.title });
+    super({ id: spec.id, window: { title: spec.title } });
     this.spec = spec;
     this.settled = false;
   }
 
   /**
-   * Foundry application options for the tonnage prompt.
-   * The height follows the form.
-   */
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      template: TONS_TEMPLATE,
-      width: 380,
-      height: "auto"
-    });
-  }
-
-  /**
    * Template data for the prompt, including the credit total at the maximum tons.
    */
-  getData() {
+  async _prepareContext() {
     return {
       name: this.spec.name,
       price: this.spec.price,
@@ -543,11 +547,9 @@ class TonsDialog extends Application {
 
   /**
    * Wires the tonnage field, the live credit total, and the form submit.
-   * Submitted tons are clamped into the range 1 through the offer maximum.
    */
-  activateListeners(html) {
-    super.activateListeners(html);
-    const root = html?.[0] ?? html;
+  async _onRender() {
+    const root = this.element?.querySelector("form") ?? this.element;
     const input = root?.querySelector(".market-tons-input");
     const sum = root?.querySelector(".market-tons-sum");
     const show = () => {
@@ -558,6 +560,16 @@ class TonsDialog extends Application {
     input?.addEventListener("input", show);
     root?.addEventListener("submit", (event) => {
       event.preventDefault();
+      const raw = wholeTons(input?.value);
+      if (this.spec.rejectOverMax && raw > this.spec.max) {
+        warn(
+          this.spec.overMaxMessage?.(raw)
+          || `You can ${String(this.spec.verb || "take").toLowerCase()} at most ${this.spec.max} t.`
+        );
+        this.finish(null);
+        void this.close();
+        return;
+      }
       const tons = clampTons(input?.value, this.spec.max);
       this.finish(tons);
       void this.close();
@@ -597,50 +609,83 @@ export async function buyMarketLot(actor, lotId) {
     max: offer.max,
     detail: `The market has ${offer.stock} t, cash covers ${offer.byCash} t, and the hold has ${offer.bySpace} t free.`,
     verb: "Buy",
-    priceLabel: "Purchase price"
+    priceLabel: "Purchase price",
+    rejectOverMax: true,
+    overMaxMessage: (raw) => {
+      if (raw > offer.bySpace) return `Not enough cargo space for ${raw} tons.`;
+      if (raw > offer.byCash) return "The ship cannot afford this cargo.";
+      return `${offer.lot.name} only has ${offer.stock} tons available.`;
+    }
   });
   if (!chosen) return;
-  // Stock, cash, and free tons are read again after the prompt.
-  const current = buyOffer(actor, lotId);
-  if (!current) return;
-  const taken = Math.min(chosen, current.max);
   const record = marketRecord(actor);
   const lot = record?.lots?.find((row) => row.id === lotId);
   const cash = cashOf(actor);
-  if (!record || !lot || cash === null) return;
-  await actor.createEmbeddedDocuments("Item", [{
+  if (!record || !lot || cash === null) {
+    if (cash === null) warn("Ship has no financial information.");
+    return;
+  }
+  const stock = wholeTons(lot.tons);
+  if (chosen > stock) {
+    warn(`${lot.name} only has ${stock} tons available.`);
+    return;
+  }
+  const allocations = allocateSpeculativeCargo(shipCargoSpaces(actor), chosen);
+  if (!allocations) {
+    warn(`Not enough cargo space for ${chosen} tons.`);
+    return;
+  }
+  const price = Number(lot.purchasePerTon) || 0;
+  const total = Math.round(price * chosen * 100) / 100;
+  if (price > 0 && cash + 1e-9 < total) {
+    warn("The ship cannot afford this cargo.");
+    return;
+  }
+  const system = record.name || `${record.sector} ${record.hex}`.trim();
+  const paid = await withdrawShipFunds(
+    actor,
+    total,
+    tradeGoodDescription({
+      action: "buy",
+      name: lot.name,
+      tons: chosen,
+      pricePerTon: price,
+      system
+    })
+  );
+  if (!paid) return;
+  const source = placeKey(record.sector, record.hex);
+  const docs = allocations.map((part) => ({
     name: lot.name,
     img: lot.img || "icons/svg/item-bag.svg",
     type: "cargo",
     system: {
-      quantity: taken,
-      cost: current.price,
+      quantity: part.tons,
+      cost: price,
       cargo: {
         price: lot.basePrice,
-        tons: taken,
+        tons: part.tons,
         illegal: Boolean(lot.illegal),
         speculative: true,
         salePrice: lot.salePerTon,
-        sourceId: placeKey(record.sector, record.hex),
+        sourceId: source,
         sourceName: record.name
       }
     },
     flags: {
       [MODULE_ID]: {
+        hold: part.hold,
         bought: {
-          source: placeKey(record.sector, record.hex),
+          source,
           salePerTon: lot.salePerTon
         }
       }
     }
-  }], { [SYNC_OPTION]: true });
-  // Charge credits to the hundredth, then shrink the listed tons and refresh the window.
-  await actor.update({
-    "system.finance.cash": Math.round((cash - current.price * taken) * 100) / 100
-  }, { [SYNC_OPTION]: true });
-  lot.tons -= taken;
+  }));
+  await actor.createEmbeddedDocuments("Item", docs, { [SYNC_OPTION]: true });
+  lot.tons -= chosen;
   await storeRecord(actor, record);
-  apps.get(actor.id)?.render(false);
+  apps.get(actor.id)?.render();
 }
 
 /**
@@ -654,7 +699,7 @@ export async function sellCargo(actor, item) {
     const updated = await withCarriedLots(actor, stored);
     if (updated !== stored) {
       await storeRecord(actor, updated);
-      apps.get(actor.id)?.render(false);
+      apps.get(actor.id)?.render();
     }
   }
   const offer = sellOffer(actor, item);
@@ -678,9 +723,20 @@ export async function sellCargo(actor, item) {
   const cash = cashOf(actor);
   if (!record || !lot || cash === null) return;
   // Pay credits to the hundredth, and add the sold tons back onto the lot.
-  await actor.update({
-    "system.finance.cash": Math.round((cash + current.price * quantity) * 100) / 100
-  }, { [SYNC_OPTION]: true });
+  const total = Math.round(current.price * quantity * 100) / 100;
+  const system = record.name || `${record.sector} ${record.hex}`.trim();
+  const paid = await depositShipFunds(
+    actor,
+    total,
+    tradeGoodDescription({
+      action: "sell",
+      name: item.name,
+      tons: quantity,
+      pricePerTon: current.price,
+      system
+    })
+  );
+  if (!paid) return;
   lot.tons += quantity;
   await storeRecord(actor, record);
   const held = Number(item.system?.quantity) || 0;
@@ -690,7 +746,7 @@ export async function sellCargo(actor, item) {
   } else {
     await item.update({ "system.quantity": held - quantity }, { [SYNC_OPTION]: true });
   }
-  apps.get(actor.id)?.render(false);
+  apps.get(actor.id)?.render();
 }
 
 /**
@@ -707,7 +763,26 @@ function signed(value) {
  * Speculative-goods window for one ship.
  * Lot rows drag onto the ship sheet, and a cargo item dropped here is sold.
  */
-class MarketApp extends Application {
+class MarketApp extends BlueprintApp {
+  static DEFAULT_OPTIONS = {
+    classes: ["traveler-blueprint-app"],
+    tag: "div",
+    window: {
+      title: "Market",
+      resizable: true
+    },
+    position: {
+      width: 720,
+      height: "auto"
+    }
+  };
+
+  static PARTS = {
+    body: {
+      template: MARKET_TEMPLATE
+    }
+  };
+
   /**
    * Binds the window to one ship. The application id is unique per actor.
    */
@@ -717,24 +792,10 @@ class MarketApp extends Application {
   }
 
   /**
-   * Foundry application options for the market window.
-   * openMarket replaces the title with the world name.
-   */
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      template: MARKET_TEMPLATE,
-      width: 720,
-      height: "auto",
-      resizable: true,
-      title: "Market"
-    });
-  }
-
-  /**
    * Sheet data for the stored lots.
    * purchaseDiff and saleDiff are the per-ton price minus the catalogue base, in credits.
    */
-  getData() {
+  async _prepareContext() {
     const record = marketRecord(this.actor);
     const lots = (record?.lots ?? []).map((lot) => ({
       ...lot,
@@ -752,9 +813,8 @@ class MarketApp extends Application {
    * Each lot row drags as application/x-traveler-blueprint-market for the ship sheet.
    * A dropped Item uuid is passed to sellCargo.
    */
-  activateListeners(html) {
-    super.activateListeners(html);
-    const root = html?.[0] ?? html;
+  async _onRender() {
+    const root = this.element?.querySelector("form") ?? this.element;
     root?.querySelectorAll(".market-lot").forEach((row) => {
       row.setAttribute("draggable", "true");
       row.addEventListener("dragstart", (event) => {
@@ -805,7 +865,8 @@ export async function openMarket(actor) {
     app = new MarketApp(actor);
     apps.set(actor.id, app);
   }
-  app.options.title = record.name ? `Market — ${record.name}` : "Market";
-  app.render(true);
+  const title = record.name ? `Market — ${record.name}` : "Market";
+  app.options.window.title = title;
+  app.render({ force: true, window: { title } });
   return app;
 }

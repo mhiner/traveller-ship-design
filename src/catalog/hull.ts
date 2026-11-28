@@ -7,6 +7,9 @@ export const HULL_COST_PER_TON = 0.05;
 /** A module hull is Cr25,000 per ton before the configuration modifier. */
 export const MODULE_COST_PER_TON = 0.025;
 
+/** A non-gravity hull is at most this many tons. */
+export const NON_GRAVITY_HULL_MAX_TONS = 500_000;
+
 /** Planetoid and buffered planetoid hulls are Cr4,000 per ton. */
 export const PLANETOID_COST_PER_TON = 0.004;
 
@@ -200,6 +203,16 @@ export const HULL_OPTIONS = [
     tl: 7,
     percent: 0,
     costThousandths: 25,
+    per: "hull",
+    group: "",
+  },
+  /** Half the configured hull cost and half the basic-systems power, with no tonnage. Priced in evaluateDesign. */
+  {
+    id: "nonGravity",
+    label: "Non-Gravity Hull",
+    tl: 0,
+    percent: 0,
+    costThousandths: 0,
     per: "hull",
     group: "",
   },

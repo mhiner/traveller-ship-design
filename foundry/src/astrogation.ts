@@ -29,12 +29,36 @@ export interface AstrogationView {
   options: AstrogationChoice[];
   /** Fuel this jump spends, when a target in range is chosen. */
   fuelLabel: string;
+  /** True when a destination in range is chosen and jump prep has not yet been completed. */
+  needsPrep: boolean;
+  /** True when "Prep for jump" can be clicked. */
+  canPrep: boolean;
+  /** True when jump prep is complete and the ship has enough fuel to jump. */
   canJump: boolean;
+  /** True when the astrogation action button ("Prep for jump" or "Jump") is enabled. */
+  canAct: boolean;
+  /** Action bound to the rendered button ("prep" or "jump") so a stale button never triggers the wrong step. */
+  action: "prep" | "jump";
+  /** Label for the astrogation action button ("Prep for jump" or "Jump"). */
+  actionLabel: string;
 }
 
 /** Sector and hex identify a system. Names can repeat. */
 export function placeId(place: Pick<AstroPlace, "sector" | "hex">): string {
   return `${place.sector}|${place.hex}`;
+}
+
+/** Route key tying a prepared jump to its exact origin and destination systems. */
+export function jumpRouteKey(
+  current: Pick<AstroPlace, "sector" | "hex"> | null | undefined,
+  target: Pick<AstroPlace, "sector" | "hex"> | null | undefined
+): string {
+  const originSector = current?.sector?.trim().toLowerCase() ?? "";
+  const originHex = current?.hex?.trim().toLowerCase() ?? "";
+  const targetSector = target?.sector?.trim().toLowerCase() ?? "";
+  const targetHex = target?.hex?.trim().toLowerCase() ?? "";
+  if (!originSector || !originHex || !targetSector || !targetHex) return "";
+  return `${originSector}|${originHex}->${targetSector}|${targetHex}`;
 }
 
 /** The name shown for a system. An unnamed world uses its sector and hex. */
@@ -47,7 +71,7 @@ export function placeLabel(place: Pick<AstroPlace, "name" | "sector" | "hex">): 
 /**
  * Left-bar astrogation controls.
  * The set button appears only while the ship has no current system.
- * Jump is active only when the target is in range and the ship has the fuel that jump spends.
+ * Choosing a destination in range sets the button to "Prep for jump"; once prepped, Jump is active when fuel is aboard.
  */
 export function astrogationView(input: {
   current: AstroPlace | null;
@@ -56,6 +80,7 @@ export function astrogationView(input: {
   within: readonly AstroOption[];
   fuelCost: number | null;
   fuelHave: number;
+  prepped?: boolean;
 }): AstrogationView {
   const currentLabel = input.current ? placeLabel(input.current) : "";
   const selectedLabel = input.selected ? placeLabel(input.selected) : "";
@@ -88,13 +113,23 @@ export function astrogationView(input: {
   const priced = Number.isFinite(cost) && cost > 0;
   // A thousandth of a ton of rounding still counts as enough fuel.
   const affordable = priced && Number.isFinite(have) && have + 1e-9 >= cost;
+  const hasTarget = currentLabel.length > 0 && options.some((row) => row.selected);
+  const prepped = Boolean(input.prepped) && hasTarget;
+  const needsPrep = hasTarget && !prepped;
+  const canPrep = needsPrep && priced;
+  const canJump = prepped && affordable;
   return {
     currentLabel,
     setLabel: selectedLabel ? `Set to ${selectedLabel}` : "",
     canSet: currentLabel.length === 0 && selectedLabel.length > 0,
     options,
-    fuelLabel: priced && options.some((row) => row.selected) ? fuelText(cost) : "",
-    canJump: currentLabel.length > 0 && options.some((row) => row.selected) && affordable
+    fuelLabel: priced && hasTarget ? fuelText(cost) : "",
+    needsPrep,
+    canPrep,
+    canJump,
+    canAct: needsPrep ? canPrep : canJump,
+    action: needsPrep ? "prep" : "jump",
+    actionLabel: needsPrep ? "Prep for jump" : "Jump"
   };
 }
 

@@ -1,30 +1,26 @@
-import { SHIP_TYPE } from "./constants.mjs";
-
-/** One disguise frame per actor, so nested calls restore the real type only once. */
+/** One wrapper frame per actor, so nested calls restore the real type only once. */
 const frames = new WeakMap();
 
 /**
- * Present a blueprint ship as a spacecraft for the duration of one call.
- * Nested calls keep the disguise until the outermost call finishes.
- * The actor's own type property is put back afterwards. Deleting it leaves
- * Foundry's data field missing, and the Mongoose sheet then asks for
- * actor-undefined-sheet.html.
+ * Present `actor` as `targetType` for the duration of `run`.
+ * Nested calls keep the outermost disguise until the outermost call finishes.
+ * The actor's own `type` property descriptor is restored afterwards.
  */
-export function withSpacecraftType(actor, run) {
-  if (!actor) return run();
+export function withActorType(actor, targetType, run) {
+  if (!actor || !targetType) return run();
   let frame = frames.get(actor);
-  // A real spacecraft, or any other actor, is left alone.
-  if (actor.type !== SHIP_TYPE && !frame) return run();
+  if (actor.type === targetType && !frame) return run();
   if (!frame) {
     frame = {
       level: 0,
+      targetType,
       descriptor: Object.getOwnPropertyDescriptor(actor, "type")
     };
     frames.set(actor, frame);
     Object.defineProperty(actor, "type", {
       configurable: true,
       enumerable: true,
-      get: () => "spacecraft",
+      get: () => frame.targetType,
       set: () => {}
     });
   }

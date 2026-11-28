@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import { blankDesign, blankModule, evaluateDesign } from "../../src/design.ts";
-import { designFromHeader, projectShip } from "./project.ts";
+import { projectShip } from "./project.ts";
 
 Deno.test("projectShip maps hull fields and keeps unknown hull tokens", () => {
   const design = blankDesign("ship-1");
@@ -384,75 +384,12 @@ Deno.test("projectShip omits a jump drive when the design cannot jump", () => {
   assertEquals(projection.pieces.some((piece) => piece.key === "j-drive"), false);
 });
 
-Deno.test("designFromHeader copies the spacecraft header onto the design", () => {
-  const design = blankDesign("ship-3");
-  design.hullOptions = [{ id: "heat", kind: "heat" }, {
-    id: "aerofins",
-    kind: "aerofins"
-  }];
-  const next = designFromHeader(design, {
-    name: "Scout",
-    dtons: 100,
-    tl: 11,
-    configuration: "dispersed",
-    hullOptions: "reinforced military",
-    isStandardDesign: true
-  });
-  assertEquals(next.name, "Scout");
-  assertEquals(next.hullTons, 100);
-  assertEquals(next.techLevel, 11);
-  assertEquals(next.configuration, "distributed");
-  assertEquals(next.hullType, "reinforced");
-  assertEquals(next.standardDesign, true);
-  assertEquals(next.classification, "Other");
-  const yacht = designFromHeader(next, {
-    name: next.name,
-    dtons: next.hullTons,
-    tl: next.techLevel,
-    type: "Yacht",
-    configuration: next.configuration,
-    hullOptions: "reinforced",
-    isStandardDesign: true
-  });
-  assertEquals(yacht.classification, "Yacht");
-  const keptClass = designFromHeader(yacht, {
-    name: yacht.name,
-    dtons: yacht.hullTons,
-    tl: yacht.techLevel,
-    type: "corvette",
-    configuration: yacht.configuration,
-    hullOptions: "reinforced",
-    isStandardDesign: true
-  });
-  assertEquals(keptClass.classification, "Yacht");
-  assertEquals(next.hullOptions.some((option) => option.kind === "heat"), false);
-  assert(next.hullOptions.some((option) => option.kind === "aerofins"));
-
+Deno.test("projectShip maps a module hull onto the actor token", () => {
   const module = blankModule("pod");
   const listed = projectShip(module, [module]).hullOptions.split(" ");
   assert(listed.includes("moduleHull"));
   assertEquals(listed.includes("light"), false);
   assertEquals(listed.includes("reinforced"), false);
-  const fromToken = designFromHeader(module, {
-    name: module.name,
-    dtons: module.hullTons,
-    tl: module.techLevel,
-    configuration: module.configuration,
-    hullOptions: "moduleHull",
-    type: "Scout",
-    isStandardDesign: false
-  });
-  assertEquals(fromToken.hullType, "module");
-  assertEquals(fromToken.classification, "Other");
-  const cleared = designFromHeader(module, {
-    name: module.name,
-    dtons: module.hullTons,
-    tl: module.techLevel,
-    configuration: module.configuration,
-    hullOptions: "",
-    isStandardDesign: false
-  });
-  assertEquals(cleared.hullType, "standard");
 });
 
 Deno.test("adjustable hull joins the hull option list", () => {
@@ -467,17 +404,13 @@ Deno.test("adjustable hull joins the hull option list", () => {
   assert(options.includes("adjustableHull15"));
   assert(options.includes("heatShielding"));
   assertEquals(options.includes("solarCoating"), false);
+});
 
-  const kept = designFromHeader(design, {
-    name: design.name,
-    dtons: design.hullTons,
-    tl: design.techLevel,
-    configuration: "standard",
-    hullOptions: "light adjustableHull15 heatShielding",
-    isStandardDesign: false
-  });
-  assert(kept.hullOptions.some((option) => option.kind === "adjustable15"));
-  assert(kept.hullOptions.some((option) => option.kind === "heat"));
+Deno.test("projectShip maps a non-gravity hull onto the actor token", () => {
+  const design = blankDesign("station");
+  design.hullOptions = [{ id: "ng", kind: "nonGravity" }];
+  const written = projectShip(design, [design]).hullOptions.split(" ");
+  assert(written.includes("nonGravity"));
 });
 
 Deno.test("projectShip lists solar coating as hardware for the tons it covers", () => {
@@ -503,19 +436,6 @@ Deno.test("projectShip lists solar coating as hardware for the tons it covers", 
   assertEquals(projected.powerMax, design.power + 2);
   design.power = 30;
   assertEquals(projectShip(design, [design]).powerMax, 32);
-
-  const kept = designFromHeader(design, {
-    name: design.name,
-    dtons: design.hullTons,
-    tl: design.techLevel,
-    configuration: "standard",
-    hullOptions: projected.hullOptions,
-    isStandardDesign: false
-  });
-  assertEquals(
-    kept.hullOptions.find((option) => option.kind === "solarAdvanced")?.units,
-    10
-  );
 
   design.techLevel = 10;
   design.configuration = "close";

@@ -54,6 +54,7 @@
                             </div>
                         {{/if}}
                     </div>
+                    <button type="button" class="fuel-purchase">Purchase Fuel</button>
                 </div>
             {{/if}}
 
@@ -123,7 +124,7 @@
                         {{#if astrogation.fuelLabel}}
                             <p class="left-label">Jump fuel {{astrogation.fuelLabel}} t</p>
                         {{/if}}
-                        <button type="button" class="astrogation-jump" {{#unless astrogation.canJump}}disabled{{/unless}}>Jump</button>
+                        <button type="button" class="astrogation-jump" data-jump-action="{{astrogation.action}}" {{#unless astrogation.canAct}}disabled{{/unless}}>{{astrogation.actionLabel}}</button>
                     </div>
                 </div>
             {{/if}}
@@ -139,17 +140,17 @@
             <div class="shadow grid grid-5col">
                 <div class="resource flex-group-center">
                     <label for="system.spacecraft.dtons" class="field-label">{{localize 'MGT2.TravellerSheet.DTons'}}</label>
-                    <input class="field-value writable" name="system.spacecraft.dtons" type="text" value="{{system.spacecraft.dtons}}"/>
+                    <input class="field-value" name="system.spacecraft.dtons" type="text" value="{{system.spacecraft.dtons}}" readonly/>
                 </div>
                 <div class="resource flex-group-center">
                     <label for="system.spacecraft.tl" class="field-label">{{localize 'MGT2.TravellerSheet.TechLevel'}}</label>
-                    <select class="field-value configurationType writable" name="system.spacecraft.tl">
+                    <select class="field-value configurationType" name="system.spacecraft.tl" disabled>
                         {{selectOptions selectShipTL selected=system.spacecraft.tl}}
                     </select>
                 </div>
                 <div class="resource flex-group-center grid-span-2">
                     <label for="system.spacecraft.configuration" class="field-label">{{localize 'MGT2.TravellerSheet.Configuration'}}</label>
-                    <select class="field-value configurationType writable" name="system.spacecraft.configuration">
+                    <select class="field-value configurationType" name="system.spacecraft.configuration" disabled>
                         {{selectOptions selectShipConfig selected=system.spacecraft.configuration}}
                     </select>
                 </div>
@@ -201,7 +202,7 @@
                 </div>
 
                 <div class="resource flex-group-left">
-                    <select class="field-value hull-selector">
+                    <select class="field-value hull-selector" disabled>
                         {{selectOptions selectHullConfig }}
                     </select>
                 </div>
@@ -286,7 +287,6 @@
                     <a class="item" data-tab="hardware">{{localize 'MGT2.TravellerSheet.ShipsHardware'}}</a>
                     <a class="item" data-tab="computer">{{localize 'MGT2.TravellerSheet.ShipsComputer'}}</a>
                     <a class="item" data-tab="notes">{{localize 'MGT2.TravellerSheet.ShipsNotes'}}</a>
-                    <a class="item" data-tab="blueprint">{{localize 'TRAVELER_BLUEPRINT.Tab'}}</a>
                 </nav>
 
                 <div class="sheet-body">
@@ -347,7 +347,7 @@
                                 <input name="system.spacecraft.type" type="text" value="{{system.spacecraft.type}}" placeholder="Type"/>
                             </div>
                             <div class="resource flex-group-left" title="{{localize 'MGT2.TravellerSheet.AutoHitsTitle'}}">
-                                <input type="checkbox" name="system.settings.autoHits" {{checked system.settings.autoHits}} data-dtype="Boolean" />
+                                <input type="checkbox" name="system.settings.autoHits" {{checked system.settings.autoHits}} data-dtype="Boolean" disabled />
                                 <label for="system.settings.autoHits" class="resource-label">{{localize 'MGT2.TravellerSheet.AutoHits'}}</label>
                             </div>
                             <div class="resource flex-group-left" title="{{localize 'MGT2.TravellerSheet.EnforceLimitsTitle'}}">
@@ -355,7 +355,7 @@
                                 <label for="system.settings.enforceLimits" class="resource-label">{{localize 'MGT2.TravellerSheet.EnforceLimits'}}</label>
                             </div>
                             <div class="resource flex-group-left" title="{{localize 'MGT2.TravellerSheet.StandardDesignTitle'}}">
-                                <input type="checkbox" name="system.spacecraft.isStandardDesign" {{checked system.spacecraft.isStandardDesign}} data-dtype="Boolean" />
+                                <input type="checkbox" name="system.spacecraft.isStandardDesign" {{checked system.spacecraft.isStandardDesign}} data-dtype="Boolean" disabled />
                                 <label for="system.spacecraft.isStandardDesign" class="resource-label">{{localize 'MGT2.TravellerSheet.StandardDesign'}}</label>
                             </div>
                             <div class="resource flex-group-left">
@@ -454,10 +454,6 @@
                             </li>
                             {{/each}}
                         </ol>
-                    </div>
-
-                    <div class="tab blueprint" data-tab="blueprint">
-                        <div class="blueprint-mount"></div>
                     </div>
                 </div>
             </div>

@@ -1653,6 +1653,7 @@ describe("advanced ship design", () => {
       "Aerofins",
       "Heat Shielding",
       "Radiation Shielding",
+      "Non-Gravity Hull",
       "Reflec",
       "Enhanced solar coating",
       "Basic Stealth",
@@ -1676,13 +1677,14 @@ describe("advanced ship design", () => {
     assertEquals(hullOptionsAt(6, []).map((option) => option.id), [
       "aerofins",
       "heat",
+      "nonGravity",
       "breakaway",
       "modular",
       "pressure",
     ]);
     assertEquals(
       hullOptionsAt(6, ["modular", "breakaway"]).map((option) => option.id),
-      ["aerofins", "heat", "modular", "pressure"],
+      ["aerofins", "heat", "nonGravity", "modular", "pressure"],
     );
     assertEquals(
       hullOptionsAt(12, ["radiation"]).some((option) =>
@@ -1877,6 +1879,43 @@ describe("advanced ship design", () => {
     const over = evaluateDesign(design);
     assert(over.errors.some((error) => error.includes("10,000")));
     assertEquals(over.lines[0]?.tons, 10000);
+  });
+
+  it("prices a non-gravity hull at half the configured hull cost", () => {
+    const design = blankDesign("no-grav");
+    design.hullTons = 100;
+    design.configuration = "standard";
+    design.hullOptions = [{ id: "ng", kind: "nonGravity" }];
+    const sheet = evaluateDesign(design);
+    const hull = sheet.lines.find((line) => line.role === "hull");
+    const option = sheet.lines.find((line) => line.option === "nonGravity");
+    assertEquals(hull?.cost, 5);
+    assertEquals(option, {
+      role: "hullOption",
+      name: "Non-Gravity Hull",
+      tons: 0,
+      cost: -2.5,
+      option: "nonGravity",
+    });
+    assertEquals((hull?.cost ?? 0) + (option?.cost ?? 0), 2.5);
+    assertEquals(hull?.power, 10);
+    assertEquals(sheet.powerUse.base, 10);
+    design.configuration = "distributed";
+    const dispersed = evaluateDesign(design);
+    const dispersedHull = dispersed.lines.find((line) => line.role === "hull");
+    const dispersedOption = dispersed.lines.find((line) =>
+      line.option === "nonGravity"
+    );
+    assertEquals(dispersedHull?.cost, 2.5);
+    assertEquals(dispersedHull?.power, 10);
+    assertEquals(dispersed.powerUse.base, 10);
+    assertEquals(dispersedOption?.cost, -1.25);
+    design.hullTons = 500001;
+    assert(
+      evaluateDesign(design).errors.some((error) =>
+        error === "A non-gravity hull cannot exceed 500,000 tons."
+      ),
+    );
   });
 
   it("prices a module at Cr25000 per ton and omits ship systems", () => {

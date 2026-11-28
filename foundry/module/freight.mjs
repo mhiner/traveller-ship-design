@@ -1,5 +1,7 @@
-import { MODULE_ID, SYNC_OPTION } from "./constants.mjs";
-import { listFreight, techFromUwp } from "../dist/blueprint.js";
+import { BlueprintApp, deleteFieldPatch, MODULE_ID, SYNC_OPTION } from "./constants.mjs";
+import { depositShipFunds } from "./bank.mjs";
+import { shipCargoSpaces } from "./cargo-spaces.mjs";
+import { allocateFreightCargo, freightIncomeDescription, listFreight, techFromUwp } from "../dist/blueprint.js";
 import { ensureTradeItem, marketItem } from "./market.mjs";
 
 // Freight and mail window.
@@ -53,19 +55,19 @@ async function storeFreight(actor, record) {
   const item = await ensureTradeItem(actor);
   if (!item) return null;
   await item.update({ [`flags.${MODULE_ID}.freight`]: record }, { [SYNC_OPTION]: true });
-  apps.get(actor.id)?.render(false);
+  apps.get(actor.id)?.render();
   return record;
 }
 
 /**
- * Removes the freight flag with Foundry's -=freight key and re-renders the open window.
+ * Removes the freight flag and re-renders the open window.
  * The update uses SYNC_OPTION so ship sync leaves the design alone.
  */
 export async function clearFreight(actor) {
   const item = marketItem(actor);
   if (!item?.getFlag(MODULE_ID, "freight")) return;
-  await item.update({ [`flags.${MODULE_ID}.-=freight`]: null }, { [SYNC_OPTION]: true });
-  apps.get(actor.id)?.render(false);
+  await item.update(deleteFieldPatch(`flags.${MODULE_ID}`, "freight"), { [SYNC_OPTION]: true });
+  apps.get(actor.id)?.render();
 }
 
 /**
@@ -296,19 +298,6 @@ export async function syncFreight(actor) {
 }
 
 /**
- * Empty cargo space, in tons.
- * spacecraft.cargo is the hold, and each cargo item's quantity is tons already filled.
- */
-function freeTons(actor) {
-  let free = Number(actor.system?.spacecraft?.cargo) || 0;
-  for (const item of actor.items ?? []) {
-    if (item.type !== "cargo") continue;
-    free -= Number(item.system?.quantity) || 0;
-  }
-  return free;
-}
-
-/**
  * The freightContract flag stored on a cargo item.
  * getFlag is read first, then the raw flags object.
  */
@@ -327,8 +316,8 @@ export function isFreightCargo(item) {
 }
 
 /**
- * Takes one freight or mail lot into the hold and removes it from the available list.
- * The lot is taken whole, its cost is 0 because payment happens on delivery, and the write uses SYNC_OPTION so ship sync leaves the design alone.
+ * Takes one freight or mail lot into the first cargo space that can contain the entire lot, and removes it from the available list.
+ * Freight cannot be split across spaces; if no single space fits the lot, the transaction is rejected.
  */
 export async function takeFreight(actor, lotId) {
   const record = freightRecord(actor);
@@ -339,9 +328,9 @@ export async function takeFreight(actor, lotId) {
   }
   const tons = Number(lot.tons) || 0;
   if (!(tons > 0)) return;
-  // 1e-9 tons of slack covers rounding in the free-space total.
-  if (tons > freeTons(actor) + 1e-9) {
-    warn("The hold has no room for this lot.");
+  const fit = allocateFreightCargo(shipCargoSpaces(actor), tons);
+  if (!fit) {
+    warn(`No single cargo space has ${tons} tons free for this freight.`);
     return;
   }
   // sector|hex, the key deliverFreight matches on arrival.
@@ -357,15 +346,18 @@ export async function takeFreight(actor, lotId) {
         price: lot.pricePerTon,
         tons,
         freight: true,
+        sourceName: record.originName,
         destinationName: record.destName,
         destinationId: destination
       }
     },
     flags: {
       [MODULE_ID]: {
+        hold: fit.hold,
         freightContract: {
           lot,
           origin: `${record.originSector}|${record.originHex}`,
+          originName: record.originName,
           destination,
           destinationName: record.destName,
           pricePerTon: lot.pricePerTon
@@ -408,6 +400,8 @@ export async function deliverFreight(actor, place) {
   // Contracts are keyed sector|hex, the same key stored when the lot was taken.
   const destination = `${place.sector}|${place.hex}`;
   const ids = [];
+  const origins = [];
+  let destName = String(place.name ?? "").trim();
   let pay = 0;
   let tons = 0;
   for (const item of actor.items ?? []) {
@@ -418,16 +412,27 @@ export async function deliverFreight(actor, place) {
     const price = Number(contract.pricePerTon) || 0;
     pay += price * quantity;
     tons += quantity;
+    origins.push(
+      contract.originName
+      || item.system?.cargo?.sourceName
+      || contract.origin
+      || ""
+    );
+    if (!destName && contract.destinationName) destName = String(contract.destinationName).trim();
     ids.push(item.id);
   }
   // An empty id list ends the delivery.
   if (!ids.length) return;
-  const cash = Number(actor.system?.finance?.cash);
-  const held = Number.isFinite(cash) ? cash : 0;
-  // Credits kept to the hundredth. The toast rounds to whole credits.
-  await actor.update({
-    "system.finance.cash": Math.round((held + pay) * 100) / 100
-  }, { [SYNC_OPTION]: true });
+  const paid = await depositShipFunds(
+    actor,
+    pay,
+    freightIncomeDescription({
+      tons,
+      origins,
+      destination: destName || `${place.sector} ${place.hex}`.trim()
+    })
+  );
+  if (!paid) return;
   await actor.deleteEmbeddedDocuments("Item", ids, { [SYNC_OPTION]: true });
   notice(`Delivered ${tons} tons for Cr${Math.round(pay)}.`);
 }
@@ -436,7 +441,26 @@ export async function deliverFreight(actor, place) {
  * Window of freight and mail lots for the current route.
  * Lots drag onto the ship sheet, and a freight item dropped here returns to the list.
  */
-class FreightApp extends Application {
+class FreightApp extends BlueprintApp {
+  static DEFAULT_OPTIONS = {
+    classes: ["traveler-blueprint-app"],
+    tag: "div",
+    window: {
+      title: "Freight and Mail",
+      resizable: true
+    },
+    position: {
+      width: 560,
+      height: "auto"
+    }
+  };
+
+  static PARTS = {
+    body: {
+      template: FREIGHT_TEMPLATE
+    }
+  };
+
   /**
    * Binds the window to one ship. The application id is unique per actor.
    */
@@ -446,24 +470,10 @@ class FreightApp extends Application {
   }
 
   /**
-   * Foundry application options for the freight window.
-   * openFreight replaces the title with the destination name.
-   */
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      template: FREIGHT_TEMPLATE,
-      width: 560,
-      height: "auto",
-      resizable: true,
-      title: "Freight and Mail"
-    });
-  }
-
-  /**
    * Sheet data for the stored lots.
    * fee is the whole-lot payment, price per ton times tons.
    */
-  getData() {
+  async _prepareContext() {
     const record = freightRecord(this.actor);
     const lots = (record?.lots ?? []).map((lot) => ({
       ...lot,
@@ -484,9 +494,8 @@ class FreightApp extends Application {
    * Each lot row drags as application/x-traveler-blueprint-market for the ship sheet.
    * A dropped freight item is released back onto this list.
    */
-  activateListeners(html) {
-    super.activateListeners(html);
-    const root = html?.[0] ?? html;
+  async _onRender() {
+    const root = this.element?.querySelector("form") ?? this.element;
     root?.querySelectorAll(".market-lot").forEach((row) => {
       row.setAttribute("draggable", "true");
       row.addEventListener("dragstart", (event) => {
@@ -538,6 +547,7 @@ export async function openFreight(actor) {
     apps.set(actor.id, app);
   }
   const destination = record?.destName ? ` — ${record.destName}` : "";
-  app.options.title = `Freight and Mail${destination}`;
-  app.render(true);
+  const title = `Freight and Mail${destination}`;
+  app.options.window.title = title;
+  app.render({ force: true, window: { title } });
 }

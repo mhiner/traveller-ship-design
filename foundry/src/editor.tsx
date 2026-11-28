@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { armourAt } from "../../src/catalog/hull.ts";
 import { powerPlantsAt } from "../../src/catalog/drives.ts";
 import { type AdvancedDesign, evaluateDesign } from "../../src/design.ts";
+import { designsReferencedBy } from "./breakaway.ts";
 import { SHIP_CLASSIFICATIONS } from "../../src/classification.ts";
 import { designBundleFromJson, designForExport } from "../../src/store.ts";
 import { freshId } from "../../src/ui/design/shared.tsx";
@@ -20,6 +21,12 @@ export interface ShipEditorApi {
   replace(design: AdvancedDesign, modules: AdvancedDesign[]): void;
   /** The design and module library currently open in the form. */
   draft(): { design: AdvancedDesign; modules: AdvancedDesign[] };
+  /** Blueprints may join more than once. A bound ship may not. */
+  setRepeatBreakaways(repeat: boolean): void;
+  /** Downloads the open design as JSON. Returns the ship name. */
+  exportDesign(): string;
+  /** Loads a JSON design into the editor. */
+  importDesign(file: File): Promise<{ name: string } | { error: string }>;
 }
 
 interface Props {
@@ -27,6 +34,7 @@ interface Props {
   modules: AdvancedDesign[];
   onChange(design: AdvancedDesign, modules: AdvancedDesign[]): void;
   onReady(api: ShipEditorApi): void;
+  repeatBreakaways?: boolean;
 }
 
 /** Download name for a design. A blank name becomes ship.json. */
@@ -133,14 +141,13 @@ function TitleField({
   );
 }
 
-/** One ship. Import and export are the only design actions. */
+/** One ship. File import and export live on the Shipyard toolbar. */
 export function ShipEditor(
-  { design, modules, onChange, onReady }: Props
+  { design, modules, onChange, onReady, repeatBreakaways = true }: Props
 ) {
   const [draft, setDraft] = useState(design);
   const [library, setLibrary] = useState(modules);
-  const [message, setMessage] = useState("");
-  const [messageBad, setMessageBad] = useState(false);
+  const [allowRepeat, setAllowRepeat] = useState(repeatBreakaways);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<TitleKey | null>(null);
@@ -177,10 +184,32 @@ export function ShipEditor(
     // Register the imperative API once. Later reads go through the refs.
     onReady({
       replace,
+      setRepeatBreakaways: setAllowRepeat,
       draft: () => ({
         design: draftRef.current,
         modules: libraryRef.current
-      })
+      }),
+      exportDesign: () => {
+        const current = draftRef.current;
+        const catalog = [
+          current,
+          ...libraryRef.current.filter((row) => row.id !== current.id)
+        ];
+        return exportDesignFile(
+          current,
+          [current, ...designsReferencedBy(current, catalog)]
+        );
+      },
+      importDesign: async (file) => {
+        try {
+          const imported = await readDesignFile(file);
+          if (!imported) return { error: "That file is not a ship design." };
+          commit(imported.design, imported.modules);
+          return { name: imported.design.name };
+        } catch {
+          return { error: "Could not read that file." };
+        }
+      }
     });
   }, []);
 
@@ -196,16 +225,9 @@ export function ShipEditor(
     descriptionRef.current?.focus();
   }, [descriptionOpen]);
 
-  /** Status line under the file buttons. A bad note is shown as an error. */
-  const note = (text: string, bad = false) => {
-    setMessage(text);
-    setMessageBad(bad);
-  };
-
-  /** Merges a partial design into the draft and clears the status line. */
+  /** Merges a partial design into the draft. */
   const update = (partial: Partial<AdvancedDesign>) => {
     commit({ ...draftRef.current, ...partial });
-    note("");
   };
 
   /** Closes a title field when that field blurs, and leaves a different field open. */
@@ -229,32 +251,6 @@ export function ShipEditor(
     ...library.filter((row) => row.id !== draft.id)
   ];
   const sheet = evaluateDesign(draft, catalog);
-
-  /** Downloads the open design and reports the file name. */
-  const exportDesign = () => {
-    note(`Exported ${exportDesignFile(draft, catalog)}.`);
-  };
-
-  /** Loads a design file into the editor. The input is cleared so the same file can be chosen again. */
-  const importDesign = async (
-    chosen: File | undefined,
-    input: HTMLInputElement
-  ) => {
-    if (!chosen) return;
-    try {
-      const imported = await readDesignFile(chosen);
-      if (!imported) {
-        note("That file is not a ship design.", true);
-        return;
-      }
-      commit(imported.design, imported.modules);
-      note(`Imported ${imported.design.name}.`);
-    } catch {
-      note("Could not read that file.", true);
-    } finally {
-      input.value = "";
-    }
-  };
 
   /** Opens the description and moves focus to it. */
   const editDescription = () => {
@@ -366,7 +362,12 @@ export function ShipEditor(
               )
               : null}
           </div>
-          <HullSection draft={draft} catalog={catalog} onChange={update} />
+          <HullSection
+            draft={draft}
+            catalog={catalog}
+            onChange={update}
+            repeatBreakaways={allowRepeat}
+          />
           <DrivesSection draft={draft} sheet={sheet} onChange={update} />
           <BridgeSection draft={draft} sheet={sheet} onChange={update} />
           <WeaponsSection draft={draft} sheet={sheet} onChange={update} />
@@ -393,26 +394,6 @@ export function ShipEditor(
           : null}
       </div>
     </div>
-    <section className="panel">
-      <div className="row design-actions ship-file-actions">
-        <button type="button" onClick={exportDesign}>Export</button>
-        <label className="file-button">
-          Import
-          <input
-            type="file"
-            accept="application/json,.json"
-            onChange={(event) =>
-              void importDesign(
-                event.currentTarget.files?.[0],
-                event.currentTarget
-              )}
-          />
-        </label>
-      </div>
-      {message
-        ? <p className={messageBad ? "error" : "meta"}>{message}</p>
-        : null}
-    </section>
     </>
   );
 }

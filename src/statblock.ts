@@ -588,8 +588,9 @@ const STAT_CSS = `
     .layout {
       display: grid;
       grid-template-columns: minmax(0, 1.75fr) minmax(16rem, 0.85fr);
-      align-items: start;
+      align-items: stretch;
     }
+    .layout-table { grid-template-columns: 1fr; }
     table { width: 100%; border-collapse: collapse; }
     th {
       padding: 0.55rem 0.5rem 0.35rem;
@@ -621,30 +622,76 @@ const STAT_CSS = `
       padding-top: 0.45rem;
     }
     aside {
-      border-left: 1px solid #d9d0c1;
-      padding: 0.85rem 1rem 1.1rem;
-      background: #faf7f1;
+      border-left: 0;
+      padding: 0.95rem 0 1.15rem;
+      background: #96a4b2;
+      color: #3a3a3a;
     }
+    aside .banner,
     aside h2 {
-      margin: 1rem 0 0.3rem;
-      color: #6e1d2a;
-      font-size: 0.72rem;
+      display: block;
+      margin: 0.95rem 1.15rem 0.45rem 0;
+      padding: 0.32rem 1.85rem 0.32rem 0.75rem;
+      background: #6e1d2a;
+      color: #fffdf8;
+      font-family: "Arial Narrow", "Segoe UI", Arial, sans-serif;
+      font-size: 1.2rem;
+      font-style: italic;
       font-weight: 700;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.02em;
+      line-height: 1.2;
+      text-align: center;
+      clip-path: polygon(0 0, calc(100% - 0.85rem) 0, 100% 50%, calc(100% - 0.85rem) 100%, 0 100%);
+    }
+    aside .banner:first-child,
+    aside h2:first-child { margin-top: 0; }
+    .crew, .hull-points, .cost-item, .cost-line, .power-item, .power-line {
+      margin: 0;
+      padding: 0.15rem 0.85rem 0.45rem;
+      text-align: center;
+    }
+    .crew {
+      color: #4a4a4a;
+      font-size: 0.98rem;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .cost-item, .cost-line, .power-item, .power-line {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.1rem;
+    }
+    .cost-item .label, .cost-line span:first-child {
+      color: #2a2a2a;
+      font-size: 0.82rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
       text-transform: uppercase;
     }
-    aside h2:first-child { margin-top: 0; }
-    .crew, .hull-points { margin: 0; }
-    .hull-points { margin-top: 0.35rem; }
-    .cost-line, .power-line {
-      display: flex;
-      justify-content: space-between;
-      gap: 0.75rem;
-      margin: 0.12rem 0;
-    }
+    .cost-item .value, .power-item .value,
     .cost-line span:last-child, .power-line span:last-child {
+      color: #4a4a4a;
+      font-size: 0.95rem;
       font-variant-numeric: tabular-nums;
-      white-space: nowrap;
+    }
+    .power-item .label, .power-line span:first-child {
+      color: #3f3f3f;
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+    .power-item + .power-item, .power-line + .power-line {
+      position: relative;
+      margin-top: 0.2rem;
+      padding-top: 0.5rem;
+    }
+    .power-item + .power-item::before, .power-line + .power-line::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 18%;
+      right: 18%;
+      border-top: 1px solid #5c5c5c;
     }
     @media (max-width: 760px) {
       .layout { grid-template-columns: 1fr; }
@@ -666,15 +713,8 @@ function statArticle(design: AdvancedDesign, sheet: DesignSheet): string {
       escapeHtml(row.cost)
     }</td></tr>`;
   }).join("");
-  const powers = powerRequirements(sheet).map((row) =>
-    `<p class="power-line"><span>${escapeHtml(row.name)}</span><span>${
-      escapeHtml(amount(row.points))
-    }</span></p>`
-  ).join("");
-  const maintenance = Math.round(
-    Math.round(sheet.cost * 1_000_000) / MAINTENANCE_DIVISOR,
-  );
-  const crew = sheet.crew.length ? crewText(sheet.crew) : "—";
+  const moduleHull = design.hullType === "module";
+  const aside = moduleHull ? "" : shipAside(design, sheet);
   return `<article>
     <header>
       <div class="title">
@@ -683,7 +723,7 @@ function statArticle(design: AdvancedDesign, sheet: DesignSheet): string {
       </div>
       <p class="tl">TL${Math.max(0, Math.trunc(design.techLevel))}</p>
     </header>
-    <div class="layout">
+    <div class="${moduleHull ? "layout layout-table" : "layout"}">
       <table>
         <thead>
           <tr><th class="detail"></th><th class="detail"></th><th>Tons</th><th>Cost (MCr)</th></tr>
@@ -692,22 +732,36 @@ function statArticle(design: AdvancedDesign, sheet: DesignSheet): string {
           ${rows}
         </tbody>
       </table>
-      <aside>
-        <h2>Crew</h2>
-        <p class="crew">${escapeHtml(crew)}</p>
-        <p class="hull-points">Hull <strong>${sheet.hullPoints}</strong></p>
-        <h2>Running Costs</h2>
-        <p class="cost-line"><span>Maintenance cost</span><span>${
-    credits(maintenance)
-  }/month</span></p>
-        <p class="cost-line"><span>Purchase cost</span><span>MCr${
-    escapeHtml(amount(sheet.cost))
-  }</span></p>
-        <h2>Power Requirements</h2>
-        ${powers}
-      </aside>
+      ${aside}
     </div>
   </article>`;
+}
+
+/** Crew, hull, running costs, and power. Modules omit this column. */
+function shipAside(design: AdvancedDesign, sheet: DesignSheet): string {
+  const powers = powerRequirements(sheet).map((row) =>
+    `<p class="power-item"><span class="label">${escapeHtml(row.name)}</span><span class="value">${
+      escapeHtml(amount(row.points))
+    }</span></p>`
+  ).join("");
+  const maintenance = Math.round(
+    Math.round(sheet.cost * 1_000_000) / MAINTENANCE_DIVISOR,
+  );
+  const crew = sheet.crew.length ? crewText(sheet.crew) : "—";
+  return `<aside>
+        <p class="banner">Crew:</p>
+        <p class="crew">${escapeHtml(crew)}</p>
+        <p class="banner">Hull: ${sheet.hullPoints}</p>
+        <p class="banner">Running Costs</p>
+        <p class="cost-item"><span class="label">Maintenance cost</span><span class="value">${
+    credits(maintenance)
+  }/month</span></p>
+        <p class="cost-item"><span class="label">Purchase cost</span><span class="value">MCr${
+    escapeHtml(amount(sheet.cost))
+  }</span></p>
+        <p class="banner">Power Requirements</p>
+        ${powers}
+      </aside>`;
 }
 
 /** High Guard stat blocks as one HTML file, with styles embedded. */

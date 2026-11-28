@@ -1,7 +1,8 @@
 import { assertEquals } from "@std/assert";
 import { blankDesign } from "../../src/design.ts";
 import { breakawayJumpFuel } from "./breakaway.ts";
-import { cargoSpaceKind, effectiveDrives, externalLoad, jumpDisplacement, jumpFuelUse } from "./cargo.ts";
+import { allocateFreightCargo, allocateSpeculativeCargo, cargoSpaceKind, effectiveDrives, externalLoad,
+  jumpDisplacement, jumpFuelUse, measureCargoSpaces, speculativeCargoCapacity, type CargoSpaceSpec } from "./cargo.ts";
 import { projectShip } from "./project.ts";
 
 Deno.test("cargo spaces are told apart by hardware key", () => {
@@ -75,4 +76,84 @@ Deno.test("jump fuel follows the jump rating", () => {
   assertEquals(jumpFuelUse(design, [design], 2, 200), 40);
   assertEquals(jumpFuelUse(design, [design], 1, 200), 20);
   assertEquals(jumpFuelUse(design, [design], 0, 200), 0);
+});
+
+Deno.test("measureCargoSpaces orders holds and tracks free space per hold", () => {
+  const specs: CargoSpaceSpec[] = [
+    { key: "cargo:planetaryNet:net1", name: "Interplanetary Jump Net", capacity: 15, kind: "planetaryNet" },
+    { key: "cargo:external:mount1", name: "External Cargo Mount", capacity: 12, kind: "external" },
+    { key: "cargo", name: "Cargo Hold", capacity: 10, kind: "internal" },
+    { key: "breakaway:pod:0:cargo", name: "Pod cargo", capacity: 20, kind: "breakaway" }
+  ];
+  const measured = measureCargoSpaces(specs, [
+    { hold: "", tons: 4 },
+    { hold: "unknown-hold", tons: 2 },
+    { hold: "breakaway:pod:0:cargo", tons: 5 }
+  ]);
+  assertEquals(
+    measured.map((row) => ({ key: row.key, used: row.used, available: row.available })),
+    [
+      { key: "cargo", used: 6, available: 4 },
+      { key: "breakaway:pod:0:cargo", used: 5, available: 15 },
+      { key: "cargo:external:mount1", used: 0, available: 12 },
+      { key: "cargo:planetaryNet:net1", used: 0, available: 15 }
+    ]
+  );
+  assertEquals(speculativeCargoCapacity(measured), 46);
+});
+
+Deno.test("speculative goods fill the first available space, split across spaces, and reject when short", () => {
+  const spaces = measureCargoSpaces(
+    [
+      { key: "cargo", name: "Cargo Hold", capacity: 10, kind: "internal" },
+      { key: "breakaway:pod:0:cargo", name: "Pod cargo", capacity: 10, kind: "breakaway" },
+      { key: "cargo:external:mount1", name: "External Cargo Mount", capacity: 5.5, kind: "external" }
+    ],
+    [{ hold: "cargo", tons: 6 }]
+  );
+  // 4t left in Cargo Hold, 10t in Pod cargo, 5 whole tons on External Cargo Mount (total 19 whole tons).
+  assertEquals(speculativeCargoCapacity(spaces), 19);
+  assertEquals(allocateSpeculativeCargo(spaces, 3), [{ hold: "cargo", tons: 3 }]);
+  assertEquals(allocateSpeculativeCargo(spaces, 10), [
+    { hold: "cargo", tons: 4 },
+    { hold: "breakaway:pod:0:cargo", tons: 6 }
+  ]);
+  assertEquals(allocateSpeculativeCargo(spaces, 19), [
+    { hold: "cargo", tons: 4 },
+    { hold: "breakaway:pod:0:cargo", tons: 10 },
+    { hold: "cargo:external:mount1", tons: 5 }
+  ]);
+  assertEquals(allocateSpeculativeCargo(spaces, 20), null);
+
+  // Full primary hold is skipped cleanly.
+  const fullPrimary = measureCargoSpaces(
+    [
+      { key: "cargo", name: "Cargo Hold", capacity: 10, kind: "internal" },
+      { key: "breakaway:pod:0:cargo", name: "Pod cargo", capacity: 10, kind: "breakaway" }
+    ],
+    [{ hold: "cargo", tons: 10 }]
+  );
+  assertEquals(allocateSpeculativeCargo(fullPrimary, 6), [
+    { hold: "breakaway:pod:0:cargo", tons: 6 }
+  ]);
+});
+
+Deno.test("freight takes the first single cargo space that fits and never splits across spaces", () => {
+  const spaces = measureCargoSpaces(
+    [
+      { key: "cargo", name: "Cargo Hold", capacity: 10, kind: "internal" },
+      { key: "breakaway:pod:0:cargo", name: "Pod cargo", capacity: 15, kind: "breakaway" },
+      { key: "cargo:external:mount1", name: "External Cargo Mount", capacity: 20, kind: "external" }
+    ],
+    [
+      { hold: "cargo", tons: 4 },
+      { hold: "breakaway:pod:0:cargo", tons: 3 }
+    ]
+  );
+  // Available: Cargo Hold = 6t, Pod cargo = 12t, External Cargo Mount = 20t (total 38t).
+  assertEquals(allocateFreightCargo(spaces, 5), { hold: "cargo", tons: 5 });
+  assertEquals(allocateFreightCargo(spaces, 10), { hold: "breakaway:pod:0:cargo", tons: 10 });
+  assertEquals(allocateFreightCargo(spaces, 15), { hold: "cargo:external:mount1", tons: 15 });
+  // 25t <= 38t total free, yet no single space holds 25t -> rejected.
+  assertEquals(allocateFreightCargo(spaces, 25), null);
 });

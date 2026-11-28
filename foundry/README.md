@@ -1,6 +1,6 @@
 # Koko's Traveller Ship Design
 
-A Foundry VTT module, `traveller-blueprint`, for Mongoose Traveller 2e. A Blueprint Ship actor edits its design in the shipyard, and the sheet keeps the spacecraft hull, drives, and hardware in step with that design.
+A Foundry VTT module, `traveller-blueprint`, for Mongoose Traveller 2e. The Shipyard creates official spacecraft and stores the design on flags, and the sheet keeps the hull, drives, and hardware in step with that design.
 
 It adapts the design interface and places it in the "blueprint" tab in the ship.  The blueprint ship Actor is more complete than the current stock ship in that it implements armour types, modules, breakaway hulls, and external cargo.  It wraps the default mongoose spacecraft but does not currently support combat.
 
@@ -35,6 +35,6 @@ That builds the module and writes two release files:
 
 ## Use
 
-Create an actor of type Blueprint Ship. A new actor uses the white free-trader token until you choose another image.
+Open the Shipyard from Journal Notes on the left toolbar. Save as Blueprint writes the design into the Ship Designs journal pack. Copy Blueprint asks for a name and writes a new pack entry with new design ids. Create ship asks for a name and writes an official spacecraft. A new ship uses the white free-trader token until you choose another image.
 
 Reload the world after a change to a script, template, or stylesheet. Restart Foundry after a change to `module.json`.

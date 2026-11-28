@@ -236,7 +236,11 @@
                 {{#if system.finance }}
                     <div class="resource flex-group-center">
                         <label class="field-label">{{localize 'MGT2.Finance.Cash'}}</label>
-                        <input class="field-value" name="system.finance.cash" type="text" value="{{system.finance.cash}}"/>
+                        {{#if cashLocked}}
+                            <input class="field-value" type="text" value="{{cashDisplay}}" readonly title="Managed by Koko's Traveller Bank"/>
+                        {{else}}
+                            <input class="field-value" name="system.finance.cash" type="text" value="{{system.finance.cash}}"/>
+                        {{/if}}
                     </div>
                     <div></div><div></div>
                 {{else}}
@@ -304,6 +308,7 @@
             <div class="cargo-trade">
                 <button type="button" class="market-open">Market</button>
                 <button type="button" class="freight-open">Freight and Mail</button>
+                <button type="button" class="passengers-open">Passengers</button>
             </div>
         </div>
     {{/if}}

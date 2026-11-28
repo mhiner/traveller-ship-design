@@ -1,13 +1,12 @@
-import { MODULE_ID, SHIP_TYPE, SYNC_OPTION } from "./constants.mjs";
+import { deleteFieldPatch, MODULE_ID, SYNC_OPTION } from "./constants.mjs";
+import { blueprintRecord, blueprintRecordPatch, currentDesign, isManagedShip, managedShipCreateData } from "./blueprint.mjs";
+import { brainParentId, deleteShipBrains } from "./brain-actors.mjs";
+import { shareAttachedSystems, shipSystem } from "./breakaway-place.mjs";
 import { writeActorName } from "./sync.mjs";
-import {
-  breakawayActorSlots,
-  designsReferencedBy,
-  isBreakawayDesign,
-  isolateDesigns,
-  moduleActorSlots,
-  splitRepeatedBreakaways
-} from "../dist/blueprint.js";
+import { parentRecordFromChildUpdate } from "./breakaway-record.mjs";
+import { findUnattachedWorldHull } from "./breakaway-join.mjs";
+import { deliverDesign, editingDesign } from "./yard.mjs";
+import { breakawayActorSlots, designsReferencedBy, isBreakawayDesign, isolateDesigns, moduleActorSlots, splitRepeatedBreakaways } from "../dist/blueprint.js";
 
 /** Flag names for a spawned child. Modules count copies. Breakaway hulls do not. */
 const SPAWN = {
@@ -50,7 +49,7 @@ function flag(actor, key) {
 /** Blueprint ships that name this actor as their parent under one flag. */
 function spawnedBy(parentId, parentKey) {
   return actors().filter((actor) =>
-    actor?.type === SHIP_TYPE && flag(actor, parentKey) === parentId
+    isManagedShip(actor) && flag(actor, parentKey) === parentId
   );
 }
 
@@ -80,9 +79,7 @@ function usesDesignName(actorName, designName, index) {
 
 /** The design selected on the actor, or the first saved design. */
 function storedDesign(actor) {
-  const blueprint = actor?.system?.blueprint ?? {};
-  const designs = blueprint.designs ?? [];
-  return designs.find((row) => row.id === blueprint.currentId) ?? designs[0] ?? null;
+  return currentDesign(actor);
 }
 
 /** Foundry's last-modified time, used to pick the newest edit of one design. */
@@ -178,24 +175,53 @@ export async function ensureModuleActors(actor, design, catalog, options = {}) {
 
 /** Write this hull back onto the parent blueprint and refresh the combined ship. */
 export async function publishBreakawayDesign(actor, design) {
-  const parentId = flag(actor, "breakawayParent") || flag(actor, "moduleParent");
+  const kind = flag(actor, "breakawayParent") ? "breakaway" : "module";
+  const spec = SPAWN[kind];
+  const parentId = flag(actor, spec.parent);
   // The parent is still adopting this child, so writing back would loop.
   if (!parentId || !design || adopting.has(parentId)) return;
   const parent = game.actors?.get?.(parentId);
   if (!parent) return;
-  const modules = [...(parent.system?.blueprint?.modules ?? [])];
-  const index = modules.findIndex((row) => row?.id === design.id);
-  const copy = structuredClone(design);
-  const previousName = index >= 0 ? modules[index]?.name : "";
-  if (index >= 0 && sameDesign(modules[index], copy)) return;
-  if (index >= 0) modules[index] = copy;
-  else modules.push(copy);
-  await parent.update(
-    { "system.blueprint.modules": modules },
-    { render: false, diff: false, [SYNC_OPTION]: true }
+  const name = String(actor?.name ?? "").trim();
+  const published = name ? { ...design, name } : design;
+  const oldId = flag(actor, spec.design) || published.id;
+  const record = blueprintRecord(parent);
+  const live = editingDesign(parent.id);
+  const base = live?.design
+    ? { currentId: live.design.id, designs: [live.design], modules: live.modules ?? [] }
+    : record;
+  const childRecord = blueprintRecord(actor);
+  const next = parentRecordFromChildUpdate(
+    base,
+    {
+      oldId,
+      slotIndex: Number(flag(actor, spec.index)) || 0,
+      kind
+    },
+    published,
+    childRecord.modules ?? []
   );
+  if (!next) return;
+  const previous = (base.modules ?? []).find((row) => row?.id === oldId);
+  const previousName = previous?.name ?? "";
+  const flagChanged = Boolean(oldId && oldId !== published.id);
+  if (sameDesign(base, next) && !flagChanged) return;
+  if (!sameDesign(base, next)) {
+    await parent.update(
+      blueprintRecordPatch(next),
+      { render: false, diff: false, [SYNC_OPTION]: true }
+    );
+    const current = next.designs.find((row) => row?.id === next.currentId) ?? next.designs[0];
+    if (current) deliverDesign(parent.id, current, next.modules);
+  }
+  if (flagChanged && stillPresent(actor)) {
+    await actor.update(
+      { [`flags.${MODULE_ID}.${spec.design}`]: published.id },
+      { render: false, [SYNC_OPTION]: true }
+    );
+  }
   // Copies that still used the old design name follow it. A renamed actor is left as it is.
-  await renameDefaultCopies(copy, previousName, actor.id);
+  await renameDefaultCopies(published, previousName, actor.id);
   const { syncShip } = await import("./main.mjs");
   await syncShip(parent);
 }
@@ -240,6 +266,16 @@ async function reconcileSpawned(actor, slots, catalog, pushDesigns, kind, adopte
     // A forked copy takes the child that still carries the id it was copied from.
     if (at < 0 && sourceId) at = pool.findIndex((child) => flag(child, spec.design) === sourceId);
     let child = at >= 0 ? pool.splice(at, 1)[0] : null;
+    if (!child && spec.bay === "breakawayBay") {
+      child = findUnattachedWorldHull(hull.id, actor.id);
+      if (child) {
+        await child.update({
+          [`flags.${MODULE_ID}.${spec.parent}`]: actor.id,
+          [`flags.${MODULE_ID}.${spec.design}`]: hull.id,
+          [`flags.${MODULE_ID}.${spec.index}`]: index
+        }, { render: false, [SYNC_OPTION]: true });
+      }
+    }
     if (!child) {
       child = await createSpawnedActor(actor, hull, index, catalog, spec);
       if (child) {
@@ -278,6 +314,7 @@ async function reconcileSpawned(actor, slots, catalog, pushDesigns, kind, adopte
     await deleteSpawned(leftover);
   }
   await joinSpawned(actor, wanted, new Set(existing.map((child) => child.id)), spec.bay);
+  if (spec.bay === "breakawayBay") await shareAttachedSystems(actor);
 }
 
 /** Replace the child's stored design with the hull from the parent. A custom actor name is kept. */
@@ -291,9 +328,11 @@ async function installDesign(child, hull, catalog, spec, options = {}) {
     : instanceName(nextBase, index);
   await child.update({
     [`flags.${MODULE_ID}.${spec.design}`]: hull.id,
-    "system.blueprint.currentId": hull.id,
-    "system.blueprint.designs": [structuredClone(hull)],
-    "system.blueprint.modules": designsReferencedBy(hull, catalog ?? [])
+    ...blueprintRecordPatch({
+      currentId: hull.id,
+      designs: [structuredClone(hull)],
+      modules: designsReferencedBy(hull, catalog ?? [])
+    })
   }, { render: false, diff: false, [SYNC_OPTION]: true });
   await writeActorName(child, name);
 }
@@ -302,32 +341,29 @@ async function installDesign(child, hull, catalog, spec, options = {}) {
 async function createSpawnedActor(parent, hull, index, catalog, spec) {
   const name = instanceName(String(hull.name ?? "").trim() || spec.fallback, index);
   const folder = parent.folder?.id ?? parent.folder ?? null;
-  const created = await Actor.create({
-    name,
-    type: SHIP_TYPE,
-    folder,
-    flags: {
-      [MODULE_ID]: {
+  const created = await Actor.create(
+    managedShipCreateData(hull, designsReferencedBy(hull, catalog ?? []), {
+      name,
+      folder,
+      extraFlags: {
         [spec.parent]: parent.id,
         [spec.index]: index,
-        [spec.design]: hull.id
+        [spec.design]: hull.id,
+        ...(spec.bay === "breakawayBay" && shipSystem(parent)
+          ? { currentSystem: shipSystem(parent) }
+          : {})
       }
-    },
-    system: {
-      blueprint: {
-        currentId: hull.id,
-        designs: [hull],
-        modules: designsReferencedBy(hull, catalog ?? [])
-      }
-    }
-  }, { render: false, [SYNC_OPTION]: true });
+    }),
+    { render: false, [SYNC_OPTION]: true }
+  );
   return Array.isArray(created) ? created[0] : created;
 }
 
-/** Delete a spawned ship and the ships it spawned. */
+/** Delete a spawned ship and the ships and brains it spawned. */
 export async function deleteSpawned(actor) {
   if (!stillPresent(actor)) return;
   for (const child of spawnedDesigns(actor.id)) await deleteSpawned(child);
+  await deleteShipBrains(actor.id);
   if (!stillPresent(actor)) return;
   await actor.delete({ render: false });
 }
@@ -339,7 +375,7 @@ async function joinSpawned(actor, wanted, previousIds, bayKey) {
   let changed = false;
   for (const id of previousIds) {
     if (wantedIds.has(id)) continue;
-    patch[`system.${bayKey}.-=${id}`] = null;
+    Object.assign(patch, deleteFieldPatch(`system.${bayKey}`, id));
     changed = true;
   }
   const bay = actor.system?.[bayKey] ?? {};
@@ -363,8 +399,8 @@ async function joinSpawned(actor, wanted, previousIds, bayKey) {
 
 /** Designs stored on the actor, the current design first and then the catalog. */
 function blueprintDesigns(actor) {
-  const blueprint = actor?.system?.blueprint ?? {};
-  return [...(blueprint.designs ?? []), ...(blueprint.modules ?? [])].filter((row) => row?.id);
+  const record = blueprintRecord(actor);
+  return [...record.designs, ...record.modules].filter((row) => row?.id);
 }
 
 /** True when another ship already stores this design id. */
@@ -372,7 +408,7 @@ function designIdUsedByOther(id, exceptId) {
   return actors().some((actor) =>
     actor?.id &&
     actor.id !== exceptId &&
-    actor.type === SHIP_TYPE &&
+    isManagedShip(actor) &&
     blueprintDesigns(actor).some((design) => design.id === id)
   );
 }
@@ -385,20 +421,22 @@ function designIdUsedByOther(id, exceptId) {
  */
 export async function makeIndependent(actor, options = {}) {
   if (!stillPresent(actor)) return null;
-  const blueprint = actor.system?.blueprint ?? {};
-  const designs = [...(blueprint.designs ?? []), ...(blueprint.modules ?? [])];
+  const record = blueprintRecord(actor);
+  const designs = [...record.designs, ...record.modules];
   const ids = designs.map((row) => row?.id).filter(Boolean);
   if (ids.length === 0) return null;
   if (!options.force && !ids.some((id) => designIdUsedByOther(id, actor.id))) return null;
   const isolated = isolateDesigns(designs);
-  const index = designs.findIndex((row) => row?.id === blueprint.currentId);
+  const index = designs.findIndex((row) => row?.id === record.currentId);
   const current = (index >= 0 ? isolated[index]?.id : isolated[0]?.id) ?? "";
   const oldId = storedDesign(actor)?.id;
-  const designCount = (blueprint.designs ?? []).length;
+  const designCount = record.designs.length;
   const update = {
-    "system.blueprint.currentId": current,
-    "system.blueprint.designs": isolated.slice(0, designCount),
-    "system.blueprint.modules": isolated.slice(designCount)
+    ...blueprintRecordPatch({
+      currentId: current,
+      designs: isolated.slice(0, designCount),
+      modules: isolated.slice(designCount)
+    })
   };
   if (options.keepLinks) {
     if (flag(actor, "breakawayDesign") === oldId) {
@@ -416,13 +454,25 @@ export async function makeIndependent(actor, options = {}) {
       "moduleDesign",
       "moduleIndex"
     ]) {
-      update[`flags.${MODULE_ID}.-=${key}`] = null;
+      Object.assign(update, deleteFieldPatch(`flags.${MODULE_ID}`, key));
     }
     for (const id of Object.keys(actor.system?.breakawayBay ?? {})) {
-      update[`system.breakawayBay.-=${id}`] = null;
+      Object.assign(update, deleteFieldPatch("system.breakawayBay", id));
     }
     for (const id of Object.keys(actor.system?.moduleBay ?? {})) {
-      update[`system.moduleBay.-=${id}`] = null;
+      Object.assign(update, deleteFieldPatch("system.moduleBay", id));
+    }
+    for (const id of Object.keys(actor.system?.crewed?.crew ?? {})) {
+      const parent = brainParentId(game.actors?.get?.(id));
+      if (parent && parent !== actor.id) {
+        Object.assign(update, deleteFieldPatch("system.crewed.crew", id));
+      }
+    }
+    for (const id of Object.keys(actor.system?.crewed?.passengers ?? {})) {
+      const parent = brainParentId(game.actors?.get?.(id));
+      if (parent && parent !== actor.id) {
+        Object.assign(update, deleteFieldPatch("system.crewed.passengers", id));
+      }
     }
   }
   await actor.update(update, { render: false, diff: false, [SYNC_OPTION]: true });
@@ -438,9 +488,9 @@ async function retargetRepeatedSlot(extra, oldId) {
   if (!parent || occurrences < 2) return false;
   const newId = await makeIndependent(extra, { keepLinks: true, force: true });
   if (!newId || !stillPresent(parent)) return false;
-  const blueprint = parent.system?.blueprint ?? {};
-  const designs = structuredClone(blueprint.designs ?? []);
-  const current = designs.find((row) => row?.id === blueprint.currentId) ?? designs[0];
+  const record = blueprintRecord(parent);
+  const designs = structuredClone(record.designs);
+  const current = designs.find((row) => row?.id === record.currentId) ?? designs[0];
   if (!current) return false;
   let seen = 0;
   let replaced = false;
@@ -454,17 +504,17 @@ async function retargetRepeatedSlot(extra, oldId) {
     return id;
   });
   if (!replaced) return false;
-  const modules = [...(blueprint.modules ?? [])];
+  const modules = [...record.modules];
   for (const design of blueprintDesigns(extra)) {
-    if (!design?.id || design.id === blueprint.currentId) continue;
+    if (!design?.id || design.id === record.currentId) continue;
     const at = modules.findIndex((row) => row?.id === design.id);
     if (at >= 0) modules[at] = structuredClone(design);
     else modules.push(structuredClone(design));
   }
-  await parent.update({
-    "system.blueprint.designs": designs,
-    "system.blueprint.modules": modules
-  }, { render: false, diff: false, [SYNC_OPTION]: true });
+  await parent.update(
+    blueprintRecordPatch({ currentId: record.currentId, designs, modules }),
+    { render: false, diff: false, [SYNC_OPTION]: true }
+  );
   return true;
 }
 
@@ -473,7 +523,7 @@ export async function separateSharedActors() {
   if (!game.user?.isGM) return;
   const groups = new Map();
   for (const actor of actors()) {
-    if (actor?.type !== SHIP_TYPE) continue;
+    if (!isManagedShip(actor)) continue;
     const id = storedDesign(actor)?.id;
     if (!id) continue;
     const list = groups.get(id) ?? [];

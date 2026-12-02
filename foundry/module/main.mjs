@@ -10,6 +10,7 @@ import { handleShipClockAdvance, processFuelForClock, registerFuelClockHooks, re
 import { guardShipCargoPreCreate, splitCreatedShipCargo } from "./cargo-spaces.mjs";
 import { withActorType } from "./wrap.mjs";
 import { registerBlueprintJournalHooks } from "./journal-pages.mjs";
+import { placeShipyardControl } from "./scene-controls.mjs";
 
 Hooks.once("init", () => {
   const Base = CONFIG.Actor.documentClass;
@@ -269,20 +270,14 @@ async function patchSystemSheets() {
 }
 
 Hooks.on("getSceneControlButtons", (controls) => {
-  const tool = {
+  placeShipyardControl(controls, {
     name: "blueprint",
     title: game.i18n?.localize?.("TRAVELER_BLUEPRINT.Yard") || "Shipyard",
     icon: "fa-solid fa-drafting-compass",
     button: true,
-    order: 100,
+    order: 20,
     visible: true,
     onChange: () => openBlueprintYard(),
     onClick: () => openBlueprintYard()
-  };
-  if (Array.isArray(controls)) {
-    const group = controls.find((entry) => entry.name === "notes");
-    group?.tools?.push(tool);
-    return;
-  }
-  if (controls.notes?.tools) controls.notes.tools.blueprint = tool;
+  });
 });

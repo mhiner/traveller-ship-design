@@ -35,6 +35,6 @@ That builds the module and writes two release files:
 
 ## Use
 
-Open the Shipyard from Journal Notes on the left toolbar. Save as Blueprint writes the design into the Ship Designs journal pack. Copy Blueprint asks for a name and writes a new pack entry with new design ids. Create ship asks for a name and writes an official spacecraft. A new ship uses the white free-trader token until you choose another image.
+Open the Shipyard from the Traveller control at the bottom of the left toolbar. Save as Blueprint writes the design into the Ship Designs journal pack. Copy Blueprint asks for a name and writes a new pack entry with new design ids. Create ship asks for a name and writes an official spacecraft. A new ship uses the white free-trader token until you choose another image.
 
 Reload the world after a change to a script, template, or stylesheet. Restart Foundry after a change to `module.json`.

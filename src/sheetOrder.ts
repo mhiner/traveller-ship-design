@@ -10,6 +10,8 @@ import {
 const HULL = 0;
 const HULL_OPTION = 1;
 const ARMOUR = 2;
+/** After armour and before the drives. */
+const BULKHEAD = 2.5;
 const MANOEUVRE = 3;
 const JUMP = 4;
 const PLANT = 5;
@@ -54,6 +56,7 @@ function sheetRank(line: DesignLine): number {
   if (line.role === "hull") return HULL;
   if (line.role === "hullOption" || line.role === "module") return HULL_OPTION;
   if (line.role === "armour") return ARMOUR;
+  if (line.role === "bulkhead") return BULKHEAD;
   if (line.role === "manoeuvre") return MANOEUVRE;
   if (line.role === "jump") return JUMP;
   if (line.role === "plant") return PLANT;

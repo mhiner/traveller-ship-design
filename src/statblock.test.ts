@@ -39,6 +39,20 @@ describe("ship stat html", () => {
     assertEquals(statHtmlFilename(trader.name), "far-trader.html");
   });
 
+  it("lists an armoured bulkhead with the hull", () => {
+    const design = blankDesign("armoured");
+    design.name = "Armoured";
+    design.hullTons = 200;
+    design.techLevel = 12;
+    design.armour = "crystaliron";
+    design.armourRating = 1;
+    design.armouredBulkheads = [{ id: "bridge", target: "bridge" }];
+    const html = shipStatHtml(design, evaluateDesign(design));
+    const bulkhead = html.indexOf("Armoured bulkhead (Bridge)");
+    const armour = html.indexOf("Crystaliron, Armour:");
+    assert(bulkhead >= 0 && armour > bulkhead);
+  });
+
   it("names double occupancy beside the standard staterooms", () => {
     const design = blankDesign("bunks");
     design.name = "Bunks";

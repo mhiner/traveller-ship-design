@@ -318,7 +318,29 @@ describe("advanced design json", () => {
     assert(design.extraContainers[1].id.length > 0);
     assertEquals(design.extraContainers[2].tons, 1);
     assert(design.extraContainers[2].id !== "spare");
-    const again = designFromJson(JSON.parse(JSON.stringify(designForExport(design, []))));
+    const again = designFromJson(
+      JSON.parse(JSON.stringify(designForExport(design, []))),
+    );
     assertEquals(again?.extraContainers, design.extraContainers);
+  });
+
+  it("reads armoured bulkheads and fills an empty list on older saves", () => {
+    const older = designFromJson({ id: "old", name: "Old trader" });
+    assertEquals(older?.armouredBulkheads, []);
+    const loaded = designFromJson({
+      id: "bulk",
+      name: "Bulk",
+      armouredBulkheads: [
+        { id: "1", target: "bridge" },
+        { target: "fuel" },
+        { id: "2", target: "" },
+        { id: "3", target: "bridge" },
+        "no",
+      ],
+    });
+    assertEquals(loaded?.armouredBulkheads, [
+      { id: "1", target: "bridge" },
+      { id: "bulkhead-2", target: "fuel" },
+    ]);
   });
 });

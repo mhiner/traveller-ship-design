@@ -26,6 +26,12 @@ import {
 } from "../catalog/bridge.ts";
 import { countedName, findById, round3, sheetLine, whole } from "./shared.ts";
 
+function bridgeLine(
+  line: Omit<DesignLine, "role">,
+): DesignLine {
+  return sheetLine("bridge", { ...line, area: "bridge" });
+}
+
 function bridgeFor(
   hullTons: number,
   bridge: BridgeId,
@@ -33,7 +39,7 @@ function bridgeFor(
   const chosen = findById(BRIDGES, bridge, BRIDGES[2]);
   if (chosen.id === "cockpit") {
     return {
-      line: sheetLine("bridge", { name: chosen.label, tons: 1.5, cost: 0.01 }),
+      line: bridgeLine({ name: chosen.label, tons: 1.5, cost: 0.01 }),
       error: hullTons <= 50
         ? null
         : "A single cockpit is only available at 50 tons or less.",
@@ -41,7 +47,7 @@ function bridgeFor(
   }
   if (chosen.id === "dual") {
     return {
-      line: sheetLine("bridge", { name: chosen.label, tons: 2.5, cost: 0.015 }),
+      line: bridgeLine({ name: chosen.label, tons: 2.5, cost: 0.015 }),
       error: hullTons <= 50
         ? null
         : "A double cockpit is only available at 50 tons or less.",
@@ -50,7 +56,7 @@ function bridgeFor(
   if (chosen.id === "small") {
     const tons = smallBridgeTons(hullTons);
     return {
-      line: sheetLine("bridge", {
+      line: bridgeLine({
         name: chosen.label,
         tons: tons ?? standardBridgeTons(hullTons),
         cost: round3(bridgeCost(hullTons) / 2),
@@ -62,7 +68,7 @@ function bridgeFor(
   }
   if (chosen.id === "command") {
     return {
-      line: sheetLine("bridge", {
+      line: bridgeLine({
         name: chosen.label,
         tons: 80,
         cost: round3(commandBridgeCost(hullTons)),
@@ -73,7 +79,7 @@ function bridgeFor(
     };
   }
   return {
-    line: sheetLine("bridge", {
+    line: bridgeLine({
       name: chosen.label,
       tons: standardBridgeTons(hullTons),
       cost: bridgeCost(hullTons),
@@ -169,6 +175,7 @@ export function buildBridge(
         name: countedName("Sensor station", sensorStations),
         tons: sensorStations * SENSOR_STATION_TONS,
         cost: round3(sensorStations * SENSOR_STATION_COST),
+        area: "sensorStations",
       }));
     }
   }
@@ -183,6 +190,7 @@ export function buildBridge(
           tons: sensors.tons,
           cost: sensors.cost,
           power: sensors.power,
+          area: "sensors",
         }),
       );
       if (techLevel < sensors.tl) {
@@ -208,6 +216,7 @@ export function buildBridge(
           name: kind.label,
           tons: quoted.tons,
           cost: quoted.cost,
+          area: `sensor:${sensor.id}`,
           ...(quoted.power > 0 ? { power: quoted.power } : {}),
         }),
       );
@@ -317,6 +326,7 @@ export function buildBridge(
         tons: sensors.tons,
         cost: sensors.cost,
         power: sensors.power,
+        area: "sensors",
       }),
     );
     if (techLevel < sensors.tl) {

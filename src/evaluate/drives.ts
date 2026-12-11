@@ -71,9 +71,34 @@ export interface DrivesSection {
   };
 }
 
+/** The original container, then each added container that still holds cargo or fuel. */
+function containerFits(
+  design: {
+    containerTons?: number;
+    extraContainers?: readonly { id?: string; tons?: number }[];
+  },
+): { key: string; capacity: number }[] {
+  const fits: { key: string; capacity: number }[] = [];
+  const first = Number.isFinite(design.containerTons)
+    ? Math.max(0, Math.round(design.containerTons ?? 0))
+    : 0;
+  if (first > 0) fits.push({ key: "container:primary", capacity: first });
+  for (const row of design.extraContainers ?? []) {
+    const capacity = Number.isFinite(row?.tons)
+      ? Math.max(0, Math.round(row.tons ?? 0))
+      : 0;
+    if (capacity <= 0 || !row.id) continue;
+    fits.push({ key: `container:${row.id}`, capacity });
+  }
+  return fits;
+}
+
 /** Capacities of the original container and each added container, in tons. */
 export function containerCapacities(
-  design: { containerTons?: number; extraContainers?: readonly { tons?: number }[] },
+  design: {
+    containerTons?: number;
+    extraContainers?: readonly { tons?: number }[];
+  },
 ): number[] {
   const first = Number.isFinite(design.containerTons)
     ? Math.max(0, Math.round(design.containerTons ?? 0))
@@ -183,6 +208,7 @@ export function buildDrives(
         manoeuvreTons * MANOEUVRE_COST_PER_TON * thrustFit.costFactor,
       ),
       power: thrustDrivePower,
+      area: "manoeuvre",
     }));
   }
   if (!moduleHull && JUMP_HULL_PERCENT[jump] != null) {
@@ -193,6 +219,7 @@ export function buildDrives(
       tons: jumpTonsShown,
       cost: round2(jumpTons * JUMP_COST_PER_TON * jumpFit.costFactor),
       power: jumpDrivePower,
+      area: "jump",
     }));
   }
   if ((!moduleHull || poweredModule) && power > 0) {
@@ -202,6 +229,7 @@ export function buildDrives(
         tons: plantTonsShown,
         cost: round2(plantTons * plant.costPerTon * plantFit.costFactor),
         power: plantOutput,
+        area: "plant",
       }),
     );
   }
@@ -249,15 +277,20 @@ export function buildDrives(
   const fuelTons = Math.max(requestedFuel, fuelMinimum);
   if (fuelTons > 0) {
     lines.push(
-      sheetLine("fuel", { name: "Fuel tank", tons: fuelTons, cost: 0 }),
+      sheetLine("fuel", {
+        name: "Fuel tank",
+        tons: fuelTons,
+        cost: 0,
+        area: "fuel",
+      }),
     );
   }
-  for (const tons of containers) {
-    if (tons <= 0) continue;
+  for (const container of containerFits(design)) {
     lines.push(sheetLine("fuel", {
-      name: `Fuel/cargo container (${tons} t)`,
-      tons: round2(tons * FUEL_CARGO_TONS_FACTOR),
-      cost: round3(tons * FUEL_CARGO_COST_PER_TON),
+      name: `Fuel/cargo container (${container.capacity} t)`,
+      tons: round2(container.capacity * FUEL_CARGO_TONS_FACTOR),
+      cost: round3(container.capacity * FUEL_CARGO_COST_PER_TON),
+      area: container.key,
     }));
   }
   return {

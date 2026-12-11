@@ -24,6 +24,7 @@ const ROLE_SECTION: Record<LineRole, Section> = {
   hullOption: "hull",
   module: "craft",
   armour: "armour",
+  bulkhead: "hull",
   manoeuvre: "mdrive",
   jump: "jdrive",
   plant: "plant",
@@ -740,9 +741,9 @@ function statArticle(design: AdvancedDesign, sheet: DesignSheet): string {
 /** Crew, hull, running costs, and power. Modules omit this column. */
 function shipAside(design: AdvancedDesign, sheet: DesignSheet): string {
   const powers = powerRequirements(sheet).map((row) =>
-    `<p class="power-item"><span class="label">${escapeHtml(row.name)}</span><span class="value">${
-      escapeHtml(amount(row.points))
-    }</span></p>`
+    `<p class="power-item"><span class="label">${
+      escapeHtml(row.name)
+    }</span><span class="value">${escapeHtml(amount(row.points))}</span></p>`
   ).join("");
   const maintenance = Math.round(
     Math.round(sheet.cost * 1_000_000) / MAINTENANCE_DIVISOR,

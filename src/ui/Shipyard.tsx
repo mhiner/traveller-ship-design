@@ -726,7 +726,12 @@ export function ShipyardView(
               )
               : null}
           </div>
-          <HullSection draft={draft} catalog={catalog} onChange={patch} />
+          <HullSection
+            draft={draft}
+            catalog={catalog}
+            sheet={sheet}
+            onChange={patch}
+          />
           <DrivesSection draft={draft} sheet={sheet} onChange={patch} />
           <BridgeSection draft={draft} sheet={sheet} onChange={patch} />
           <WeaponsSection draft={draft} sheet={sheet} onChange={patch} />

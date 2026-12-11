@@ -1,5 +1,6 @@
 import {
   type AdvancedDesign,
+  type ArmouredBulkhead,
   blankDesign,
   type Dock,
   legalMounts,
@@ -36,12 +37,12 @@ import {
   COMPUTERS,
   CONFIGURATIONS,
   DOCK_VEHICLES,
-  EMPTY_DOCK_CRAFT,
   type DriveCustom,
   type DriveCustoms,
   driveTier,
   type DroneFit,
   type DroneId,
+  EMPTY_DOCK_CRAFT,
   type ExternalSystem,
   type ExternalSystemId,
   FORCED_LINKAGE,
@@ -470,6 +471,25 @@ function hullOptionsFrom(
   return resolveHullOptions(loose);
 }
 
+function armouredBulkheadsFrom(value: unknown): ArmouredBulkhead[] {
+  if (!Array.isArray(value)) return [];
+  const kept: ArmouredBulkhead[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as { id?: unknown; target?: unknown };
+    if (typeof row.target !== "string") continue;
+    const target = row.target.trim();
+    if (!target || seen.has(target)) continue;
+    seen.add(target);
+    const id = typeof row.id === "string" && row.id.trim()
+      ? row.id.trim()
+      : `bulkhead-${kept.length + 1}`;
+    kept.push({ id, target });
+  }
+  return kept;
+}
+
 function additionalSensorsFrom(value: unknown): AdditionalSensor[] {
   if (!Array.isArray(value)) return [];
   const loose: AdditionalSensor[] = [];
@@ -533,6 +553,7 @@ function normalize(
     drones,
     cargoGear,
     hullOptions,
+    armouredBulkheads,
     breakawayHulls,
     shipBrain,
     shipBrainInterface,
@@ -625,6 +646,7 @@ function normalize(
     ),
     externalSystems: externalSystemsFrom(externalSystems),
     hullOptions: hullOptionsFrom(hullOptions, bundled, next),
+    armouredBulkheads: armouredBulkheadsFrom(armouredBulkheads),
     breakawayHulls: referenceIds(breakawayHulls, bundled, next),
     additionalSensors: additionalSensorsFrom(additionalSensors),
     docks: docksFrom(docks, bundled, next),
@@ -716,7 +738,7 @@ export function designForExport(
     ...design,
     docks: design.docks.map((dock) =>
       dock.craft === EMPTY_DOCK_CRAFT ||
-      DOCK_VEHICLES.some((row) => row.id === dock.craft)
+        DOCK_VEHICLES.some((row) => row.id === dock.craft)
         ? dock
         : { ...dock, craft: embed(dock.craft) }
     ),

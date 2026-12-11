@@ -7,9 +7,9 @@ import {
   DOCK_VEHICLES,
   DOCKING_COST_PER_TON,
   dockingSpaceTons,
-  EMPTY_DOCK_CRAFT,
   DRONE_SET_SIZE,
   DRONES,
+  EMPTY_DOCK_CRAFT,
   jumpNetTons,
   PLANETARY_JUMP_NET_RULE,
   REPAIR_DRONE_COST_PER_TON,
@@ -47,6 +47,7 @@ export function buildDocks(
           name: kind.label,
           tons,
           cost: round3(tons * REPAIR_DRONE_COST_PER_TON),
+          area: `drone:${fit.id}`,
         }),
       );
       continue;
@@ -56,6 +57,7 @@ export function buildDocks(
       name: `${kind.label} ×${count}`,
       tons: round2(kind.tons * fit.quantity),
       cost: round3(kind.cost * fit.quantity),
+      area: `drone:${fit.id}`,
     }));
   }
 
@@ -74,6 +76,7 @@ export function buildDocks(
         name: `Docking space (${shown}-ton berth)`,
         tons: bayTons,
         cost: round3(bayTons * DOCKING_COST_PER_TON),
+        area: `dock:${dock.id}`,
       }));
       continue;
     }
@@ -109,6 +112,7 @@ export function buildDocks(
           name: `Docking clamp (${label})`,
           tons: 1 + ship.hullTons,
           cost: 0.5,
+          area: `dock:${dock.id}`,
         }),
       );
       lines.push(
@@ -127,6 +131,7 @@ export function buildDocks(
           name: `Docking space (${label})`,
           tons: bayTons,
           cost: round3(bayTons * DOCKING_COST_PER_TON),
+          area: `dock:${dock.id}`,
         }),
       );
     }
@@ -152,6 +157,7 @@ export function buildDocks(
       tons: kind.tons,
       cost: round3(kind.cost * gear.quantity),
       power: kind.power * gear.quantity,
+      area: `cargo:${gear.id}`,
     }));
   }
   for (const gear of cargoGear) {
@@ -162,10 +168,12 @@ export function buildDocks(
         name: kind.label,
         tons: kind.tons,
         cost: kind.cost,
+        area: `cargo:${gear.id}`,
       }),
     );
   }
-  const wantsCrane = cargoGear.some((gear) => gear.kind === "crane");
+  const crane = cargoGear.find((gear) => gear.kind === "crane");
+  const wantsCrane = crane != null;
   const nets = cargoGear.filter((gear) =>
     gear.kind === "jumpNet" || gear.kind === "planetaryNet"
   );
@@ -190,6 +198,7 @@ export function buildDocks(
           name: "Cargo crane",
           tons: sized.craneTons,
           cost: round2(sized.craneTons),
+          ...(crane?.id ? { area: `cargo:${crane.id}` } : {}),
         }),
       );
     }
@@ -201,6 +210,7 @@ export function buildDocks(
           name: kind.label,
           tons,
           cost: round3(tons * kind.cost),
+          area: `cargo:${gear.id}`,
         }),
       );
     }
@@ -223,6 +233,7 @@ export function buildDocks(
         name: "External cargo mount",
         tons: 0,
         cost: round3(external.quantity * 0.001),
+        area: `cargo:${external.id}`,
       }),
     );
   }

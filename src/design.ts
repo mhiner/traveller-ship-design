@@ -42,6 +42,7 @@ import {
 import type { ShipClassification } from "./classification.ts";
 import type { CustomShipBrain } from "./shipBrain.ts";
 import { buildBridge } from "./evaluate/bridge.ts";
+import { buildBulkheads } from "./evaluate/bulkheads.ts";
 import { buildDocks } from "./evaluate/docks.ts";
 import { buildDrives, plannedJump } from "./evaluate/drives.ts";
 import { buildFittings } from "./evaluate/fittings.ts";
@@ -116,6 +117,8 @@ export interface AdvancedDesign {
   amenities: Amenity[];
   externalSystems: ExternalSystem[];
   hullOptions: HullOption[];
+  /** Compartments protected by High Guard armoured bulkheads. */
+  armouredBulkheads: ArmouredBulkhead[];
   /** Saved design ids joined through a breakaway hull. The same id may appear more than once. */
   breakawayHulls: string[];
   additionalSensors: AdditionalSensor[];
@@ -140,6 +143,13 @@ export interface AdvancedDesign {
   customShipBrain?: CustomShipBrain;
 }
 
+/** One compartment protected by an armoured bulkhead. Tons and cost follow that compartment. */
+export interface ArmouredBulkhead {
+  id: string;
+  /** Area key of the protected compartment. */
+  target: string;
+}
+
 export interface Dock {
   id: string;
   /** "air-raft", "atv", "prospecting-buggy", "berth-15", "berth-30", "empty", or the id of a design in the catalog. */
@@ -158,6 +168,7 @@ export type LineRole =
   | "hullOption"
   | "module"
   | "armour"
+  | "bulkhead"
   | "manoeuvre"
   | "jump"
   | "plant"
@@ -196,6 +207,8 @@ export interface DesignLine {
   role: LineRole;
   /** Hull-option id. Set only when role is hullOption. */
   option?: string;
+  /** Compartment key. Set on a line that can take an armoured bulkhead. */
+  area?: string;
 }
 
 export interface CrewLine {
@@ -281,6 +294,7 @@ export function blankDesign(id = ""): AdvancedDesign {
     amenities: [],
     externalSystems: [],
     hullOptions: [],
+    armouredBulkheads: [],
     breakawayHulls: [],
     additionalSensors: [],
     docks: [],
@@ -465,6 +479,7 @@ export function evaluateDesign(
     quote,
   );
   lines.push(...docks.lines);
+  lines.push(...buildBulkheads(design, lines));
 
   const errors = [
     ...tonnageErrors,

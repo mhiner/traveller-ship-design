@@ -365,6 +365,7 @@ export function ShipEditor(
           <HullSection
             draft={draft}
             catalog={catalog}
+            sheet={sheet}
             onChange={update}
             repeatBreakaways={allowRepeat}
           />

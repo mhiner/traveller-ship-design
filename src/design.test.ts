@@ -1,6 +1,6 @@
 import { assert, assertEquals as rawEquals } from "@std/assert";
 
-/** Existing specs compare tons, cost, and power. Role is checked on its own. */
+/** Existing specs compare tons, cost, and power. Role, option, and area are checked on their own. */
 function withoutLineRole(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutLineRole);
   if (!value || typeof value !== "object") return value;
@@ -9,7 +9,9 @@ function withoutLineRole(value: unknown): unknown {
     typeof record.tons === "number";
   const copy: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(record)) {
-    if (line && (key === "role" || key === "option")) continue;
+    if (line && (key === "role" || key === "option" || key === "area")) {
+      continue;
+    }
     copy[key] = withoutLineRole(item);
   }
   return copy;
@@ -21,6 +23,8 @@ function assertEquals(actual: unknown, expected: unknown, msg?: string): void {
 import { describe, it } from "@std/testing/bdd";
 import { combinedBreakaway } from "./combined.ts";
 import { blankDesign, blankModule, evaluateDesign } from "./design.ts";
+import { bulkheadQuote } from "./evaluate/bulkheads.ts";
+import { round2, round3 } from "./evaluate/shared.ts";
 import { designFromJson } from "./store.ts";
 import {
   blankCustomShipBrain,
@@ -5181,5 +5185,185 @@ describe("advanced ship design", () => {
       "Docking space (Air/raft)",
       "Air/raft",
     ]);
+  });
+
+  it("prices armoured bulkheads from the protected compartment", () => {
+    const design = blankDesign("bulk");
+    design.hullTons = 200;
+    design.techLevel = 12;
+    design.thrust = 1;
+    design.jump = 1;
+    design.armour = "crystaliron";
+    design.armourRating = 2;
+    design.staterooms = 4;
+    design.fuelTons = 40;
+    design.commonTons = 12;
+    design.containerTons = 20;
+    design.extraContainers = [{ id: "spare", tons: 10 }];
+    design.mounts = [{ id: "fix", kind: "fixed", weapons: ["beam"] }];
+    design.armouredBulkheads = [
+      { id: "bridge", target: "bridge" },
+      { id: "rooms", target: "staterooms" },
+      { id: "tank", target: "fuel" },
+      { id: "hold", target: "container:primary" },
+      { id: "spare", target: "container:spare" },
+      { id: "drive", target: "jump" },
+      { id: "common", target: "common" },
+      { id: "computer", target: "computer" },
+      { id: "fixed", target: "mount:fix" },
+      { id: "again", target: "bridge" },
+    ];
+    const jumping = evaluateDesign(design);
+    const jumpDrive = jumping.lines.find((line) => line.role === "jump");
+    const jumpBulk = bulkheadQuote(jumpDrive?.tons ?? 0);
+    assertEquals(
+      jumping.lines.find((line) =>
+        line.role === "bulkhead" && line.area === "jump"
+      ),
+      {
+        name: `Armoured bulkhead (${jumpDrive?.name})`,
+        tons: jumpBulk.tons,
+        cost: jumpBulk.cost,
+      },
+    );
+    design.jump = 0;
+    design.staterooms = 2;
+    const plain = evaluateDesign({ ...design, armouredBulkheads: [] });
+    const sheet = evaluateDesign(design);
+    const names = sheet.lines.map((line) => line.name);
+    assert(!names.some((name) => name.includes("Jump drive")));
+    assert(!names.some((name) => name.startsWith("Armoured bulkhead (Common")));
+    assert(
+      !names.some((name) => name.startsWith("Armoured bulkhead (Computer")),
+    );
+    assert(!names.some((name) => name.startsWith("Armoured bulkhead (Fixed")));
+    assertEquals(
+      names.filter((name) => name === "Armoured bulkhead (Bridge)"),
+      ["Armoured bulkhead (Bridge)"],
+    );
+    rawEquals(
+      sheet.lines.find((line) => line.name === "Armoured bulkhead (Bridge)")
+        ?.role,
+      "bulkhead",
+    );
+    assertEquals(
+      sheet.lines.find((line) => line.name === "Armoured bulkhead (Bridge)"),
+      { name: "Armoured bulkhead (Bridge)", tons: 1, cost: 0.2 },
+    );
+    assertEquals(
+      sheet.lines.find((line) =>
+        line.name === "Armoured bulkhead (Staterooms)"
+      ),
+      { name: "Armoured bulkhead (Staterooms)", tons: 0.8, cost: 0.16 },
+    );
+    const fuel = sheet.lines.find((line) => line.name === "Fuel tank");
+    const fuelBulk = bulkheadQuote(fuel?.tons ?? 0);
+    assertEquals(
+      sheet.lines.find((line) => line.name === "Armoured bulkhead (Fuel tank)"),
+      {
+        name: "Armoured bulkhead (Fuel tank)",
+        tons: fuelBulk.tons,
+        cost: fuelBulk.cost,
+      },
+    );
+    assertEquals(
+      sheet.lines.find((line) =>
+        line.name === "Armoured bulkhead (Fuel/cargo container (20 t))"
+      ),
+      {
+        name: "Armoured bulkhead (Fuel/cargo container (20 t))",
+        tons: 2.1,
+        cost: 0.42,
+      },
+    );
+    assertEquals(
+      sheet.lines.find((line) =>
+        line.name === "Armoured bulkhead (Fuel/cargo container (10 t))"
+      ),
+      {
+        name: "Armoured bulkhead (Fuel/cargo container (10 t))",
+        tons: 1.05,
+        cost: 0.21,
+      },
+    );
+    const bulkTons = round2(
+      sheet.lines.reduce(
+        (total, line) => total + (line.role === "bulkhead" ? line.tons : 0),
+        0,
+      ),
+    );
+    const bulkCost = round3(
+      sheet.lines.reduce(
+        (total, line) => total + (line.role === "bulkhead" ? line.cost : 0),
+        0,
+      ),
+    );
+    assertEquals(round2(sheet.used - plain.used), bulkTons);
+    assertEquals(round2(plain.cargo - sheet.cargo), bulkTons);
+    assertEquals(round3(sheet.cost - plain.cost), bulkCost);
+    assertEquals(sheet.armourRating, plain.armourRating);
+    const armourAt = names.indexOf("Crystaliron 2");
+    const bulkAt = names.indexOf("Armoured bulkhead (Bridge)");
+    const driveAt = names.indexOf("Manoeuvre drive 1");
+    assert(armourAt >= 0 && bulkAt > armourAt && driveAt > bulkAt);
+    design.extraContainers = [];
+    const dropped = evaluateDesign(design);
+    assert(
+      !dropped.lines.some((line) =>
+        line.name === "Armoured bulkhead (Fuel/cargo container (10 t))"
+      ),
+    );
+  });
+
+  it("keeps each mount's bulkhead and reprices it when the mount changes", () => {
+    const design = blankDesign("guns");
+    design.hullTons = 200;
+    design.techLevel = 12;
+    design.mounts = [
+      { id: "a", kind: "single", weapons: ["pulse"] },
+      { id: "b", kind: "single", weapons: ["beam"] },
+    ];
+    design.armouredBulkheads = [
+      { id: "1", target: "mount:a" },
+      { id: "2", target: "mount:b" },
+    ];
+    const both = evaluateDesign(design);
+    assertEquals(
+      both.lines.find((line) =>
+        line.name === "Armoured bulkhead (Single turret 1)"
+      ),
+      { name: "Armoured bulkhead (Single turret 1)", tons: 0.1, cost: 0.02 },
+    );
+    assertEquals(
+      both.lines.find((line) =>
+        line.name === "Armoured bulkhead (Single turret 2)"
+      ),
+      { name: "Armoured bulkhead (Single turret 2)", tons: 0.1, cost: 0.02 },
+    );
+    design.mounts = [{
+      id: "b",
+      kind: "single",
+      weapons: ["beam"],
+      popup: true,
+    }];
+    const one = evaluateDesign(design);
+    assertEquals(
+      one.lines.filter((line) => line.role === "bulkhead").map((line) =>
+        line.name
+      ),
+      ["Armoured bulkhead (Single turret (pop-up))"],
+    );
+    assertEquals(
+      one.lines.find((line) => line.role === "bulkhead"),
+      {
+        name: "Armoured bulkhead (Single turret (pop-up))",
+        tons: 0.2,
+        cost: 0.04,
+      },
+    );
+    rawEquals(
+      one.lines.find((line) => line.role === "bulkhead")?.area,
+      "mount:b",
+    );
   });
 });

@@ -1,5 +1,10 @@
 import { useEffect, useState } from "../../runtime.ts";
-import { type AdvancedDesign, legalMounts } from "../../design.ts";
+import {
+  type AdvancedDesign,
+  type ArmouredBulkhead,
+  type DesignSheet,
+  legalMounts,
+} from "../../design.ts";
 import {
   ARMOUR,
   armourAt,
@@ -13,8 +18,8 @@ import {
   hullOptionTons,
   MAX_HULL_TONS,
   MIN_HULL_TONS,
-  moduleFitsBay,
   modularHullMaxTons,
+  moduleFitsBay,
   PRESSURE_HULL_ARMOUR,
   solarCoatingMaxUnits,
 } from "../../catalog/hull.ts";
@@ -22,10 +27,16 @@ import { bridgesAt } from "../../catalog/bridge.ts";
 import { JUMP_MIN_HULL_TONS } from "../../catalog/drives.ts";
 import { NumberField } from "../fields.tsx";
 import {
+  bulkheadAreas,
+  bulkheadQuote,
+  currentBulkheads,
+} from "../../evaluate/bulkheads.ts";
+import {
   Choice,
   counted,
   freshId,
   SectionHeading,
+  sheetCost,
   tonLabel,
 } from "./shared.tsx";
 
@@ -40,18 +51,17 @@ function HullOptions(
     onChange,
     onHulls,
     repeatBreakaways = true,
-  }:
-    {
-      options: HullOption[];
-      hullTons: number;
-      techLevel: number;
-      catalog: readonly AdvancedDesign[];
-      draftId: string;
-      hulls: string[];
-      onChange: (options: HullOption[]) => void;
-      onHulls: (hulls: string[]) => void;
-      repeatBreakaways?: boolean;
-    },
+  }: {
+    options: HullOption[];
+    hullTons: number;
+    techLevel: number;
+    catalog: readonly AdvancedDesign[];
+    draftId: string;
+    hulls: string[];
+    onChange: (options: HullOption[]) => void;
+    onHulls: (hulls: string[]) => void;
+    repeatBreakaways?: boolean;
+  },
 ) {
   const [pick, setPick] = useState("");
   const [hullPick, setHullPick] = useState("");
@@ -196,9 +206,9 @@ function HullOptions(
                         <details className="panel">
                           <summary>Modules</summary>
                           <p className="meta">
-                            This bay holds one module of {tonLabel(allocated)}.
-                            The module must be that size and within this ship's
-                            tech level.
+                            This bay holds one module of{" "}
+                            {tonLabel(allocated)}. The module must be that size
+                            and within this ship's tech level.
                           </p>
                           {fitted.length === 0
                             ? <p className="meta">No modules added.</p>
@@ -323,7 +333,8 @@ function HullOptions(
                             <button
                               type="button"
                               disabled={!hullChoice}
-                              onClick={() => onHulls([...hulls, hullChoice])}
+                              onClick={() =>
+                                onHulls([...hulls, hullChoice])}
                             >
                               Add
                             </button>
@@ -403,6 +414,83 @@ function HullOptions(
   );
 }
 
+function ArmouredBulkheads(
+  {
+    areas,
+    selected,
+    onChange,
+  }: {
+    areas: ReturnType<typeof bulkheadAreas>;
+    selected: readonly ArmouredBulkhead[];
+    onChange: (next: ArmouredBulkhead[]) => void;
+  },
+) {
+  const chosen = new Set(selected.map((entry) => entry.target));
+  return (
+    <details className="panel">
+      <summary>Armoured bulkheads</summary>
+      {areas.length === 0
+        ? (
+          <p className="meta">
+            No fitted component can take an armoured bulkhead.
+          </p>
+        )
+        : (
+          <table>
+            <thead>
+              <tr>
+                <th></th>
+                <th>Component</th>
+                <th>Tons</th>
+                <th>Bulkhead</th>
+                <th>Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {areas.map((area) => {
+                const quoted = bulkheadQuote(area.tons);
+                return (
+                  <tr key={area.key}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Armoured bulkhead for ${area.label}`}
+                        checked={chosen.has(area.key)}
+                        onChange={(event) => {
+                          if (event.currentTarget.checked) {
+                            onChange([
+                              ...selected.filter((entry) =>
+                                entry.target !== area.key
+                              ),
+                              { id: freshId(), target: area.key },
+                            ]);
+                            return;
+                          }
+                          onChange(
+                            selected.filter((entry) =>
+                              entry.target !== area.key
+                            ),
+                          );
+                        }}
+                      />
+                    </td>
+                    <td>{area.label}</td>
+                    <td>{tonLabel(area.tons)}</td>
+                    <td>{tonLabel(quoted.tons)}</td>
+                    <td>{quoted.cost ? sheetCost(quoted.cost) : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      <p className="meta">
+        10% of the component. MCr 0.2 per ton of bulkhead.
+      </p>
+    </details>
+  );
+}
+
 function hullValues(
   draft: AdvancedDesign,
   catalog: readonly AdvancedDesign[],
@@ -459,9 +547,16 @@ function hullValues(
   return values;
 }
 
-export function HullSection({ draft, catalog, onChange, repeatBreakaways = true }: {
+export function HullSection({
+  draft,
+  catalog,
+  sheet,
+  onChange,
+  repeatBreakaways = true,
+}: {
   draft: AdvancedDesign;
   catalog: readonly AdvancedDesign[];
+  sheet: DesignSheet;
   onChange: (next: Partial<AdvancedDesign>) => void;
   repeatBreakaways?: boolean;
 }) {
@@ -473,20 +568,31 @@ export function HullSection({ draft, catalog, onChange, repeatBreakaways = true 
       ? PRESSURE_HULL_ARMOUR
       : 0);
   const armourMax = armourRatingMax(draft.armour, draft.techLevel, priorArmour);
+  const areas = bulkheadAreas(sheet.lines);
+  const eligibleKey = areas.map((area) => area.key).join("\0");
+  const fitted = currentBulkheads(draft.armouredBulkheads, areas).length;
   useEffect(() => {
     if (draft.armourRating > armourMax) onChange({ armourRating: armourMax });
   }, [armourMax, draft.armourRating]);
+  useEffect(() => {
+    const eligible = new Set(
+      eligibleKey.length === 0 ? [] : eligibleKey.split("\0"),
+    );
+    const current = draft.armouredBulkheads ?? [];
+    const kept = current.filter((entry) => eligible.has(entry.target));
+    if (kept.length === current.length) return;
+    onChange({ armouredBulkheads: kept });
+  }, [eligibleKey, draft.armouredBulkheads]);
+  const summary = hullValues(
+    draft,
+    catalog,
+    Math.min(draft.armourRating, armourMax),
+  );
+  if (fitted > 0) summary.push(counted("Armoured bulkhead", fitted));
   return (
     <details className="panel">
       <summary>
-        <SectionHeading
-          title="Hull"
-          values={hullValues(
-            draft,
-            catalog,
-            Math.min(draft.armourRating, armourMax),
-          )}
-        />
+        <SectionHeading title="Hull" values={summary} />
       </summary>
       <div className="grid">
         <NumberField
@@ -570,6 +676,11 @@ export function HullSection({ draft, catalog, onChange, repeatBreakaways = true 
           onHulls={(breakawayHulls) => onChange({ breakawayHulls })}
         />
       )}
+      <ArmouredBulkheads
+        areas={areas}
+        selected={draft.armouredBulkheads ?? []}
+        onChange={(armouredBulkheads) => onChange({ armouredBulkheads })}
+      />
     </details>
   );
 }

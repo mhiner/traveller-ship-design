@@ -114,6 +114,7 @@ export function buildWeapons(
       tons: kind.tons + (paidPopup ? POPUP_MOUNT.tons : 0),
       cost: round2(kind.cost + (paidPopup ? POPUP_MOUNT.cost : 0)),
       power: kind.power,
+      area: `mount:${mount.id}`,
     }));
     const fitted = (mount.weapons ?? []).slice(
       0,

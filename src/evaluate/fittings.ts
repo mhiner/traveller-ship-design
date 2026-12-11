@@ -128,6 +128,7 @@ export function buildFittings(
         name: "Staterooms",
         tons: round2(staterooms * FITTINGS.stateroom.tons),
         cost: round2(staterooms * FITTINGS.stateroom.cost),
+        area: "staterooms",
       }),
     );
   }
@@ -151,6 +152,7 @@ export function buildFittings(
         tons: round2(lowBerths * FITTINGS.lowBerth.tons),
         cost: round2(lowBerths * FITTINGS.lowBerth.cost),
         power: lowBerthPower,
+        area: "lowBerths",
       }),
     );
   }
@@ -160,6 +162,7 @@ export function buildFittings(
       tons: emergencyLowBerths * FITTINGS.emergencyLowBerth.tons,
       cost: round2(emergencyLowBerths * FITTINGS.emergencyLowBerth.cost),
       power: emergencyLowBerths,
+      area: "emergencyLowBerths",
     }));
   }
   if (cabinSpaces > 0) {
@@ -169,6 +172,7 @@ export function buildFittings(
         name: FITTINGS.cabin.label,
         tons: cabinTons,
         cost: round2(cabinTons * FITTINGS.cabin.costPerTon),
+        area: "cabinSpaces",
       }),
     );
   }
@@ -182,6 +186,7 @@ export function buildFittings(
         name: "Acceleration benches",
         tons: accelerationBenches * FITTINGS.accelerationBench.tons,
         cost: round3(accelerationBenches * FITTINGS.accelerationBench.cost),
+        area: "accelerationBenches",
       }),
     );
   }
@@ -191,6 +196,7 @@ export function buildFittings(
         name: "Acceleration seats",
         tons: round2(accelerationSeats * FITTINGS.accelerationSeat.tons),
         cost: round3(accelerationSeats * FITTINGS.accelerationSeat.cost),
+        area: "accelerationSeats",
       }),
     );
   }
@@ -200,6 +206,7 @@ export function buildFittings(
         name: "High staterooms",
         tons: highStaterooms * FITTINGS.highStateroom.tons,
         cost: round3(highStaterooms * FITTINGS.highStateroom.cost),
+        area: "highStaterooms",
       }),
     );
   }
@@ -209,6 +216,7 @@ export function buildFittings(
         name: "Luxury staterooms",
         tons: luxuryStaterooms * FITTINGS.luxuryStateroom.tons,
         cost: round3(luxuryStaterooms * FITTINGS.luxuryStateroom.cost),
+        area: "luxuryStaterooms",
       }),
     );
   }
@@ -219,6 +227,7 @@ export function buildFittings(
         name: "Barracks",
         tons: barracks * FITTINGS.barracks.tons,
         cost: round3(barracks * FITTINGS.barracks.cost),
+        area: "barracks",
       }),
     );
   }
@@ -229,6 +238,7 @@ export function buildFittings(
         name: "Brig",
         tons: brigs * FITTINGS.brig.tons,
         cost: round3(brigs * FITTINGS.brig.cost),
+        area: "brigs",
       }),
     );
   }
@@ -239,6 +249,7 @@ export function buildFittings(
         tons: processors * FITTINGS.processor.tons,
         cost: round2(processors * FITTINGS.processor.cost),
         power: processors,
+        area: "processor",
       }),
     );
   }
@@ -257,6 +268,7 @@ export function buildFittings(
       name: countedName(kind.label, space.quantity),
       tons: round2(kind.tons * space.quantity),
       cost: round3(kind.cost * space.quantity),
+      area: `workspace:${space.id}`,
       ...(kind.power > 0 ? { power: kind.power * space.quantity } : {}),
     }));
     if (space.kind !== "robotics") continue;
@@ -286,6 +298,7 @@ export function buildFittings(
       name: kind.label,
       tons: amenityTons(kind.id, amenity.quantity),
       cost: amenityCost(kind.id, amenity.quantity),
+      area: `amenity:${amenity.id}`,
       ...(power > 0 ? { power } : {}),
     }));
     if ("tl" in kind && kind.tl > techLevel) {
@@ -304,6 +317,7 @@ export function buildFittings(
           name: kind.label,
           tons: 0,
           cost: holographicHullCost(hullTons),
+          area: `external:${system.id}`,
           ...(power > 0 ? { power } : {}),
         }),
       );
@@ -315,6 +329,7 @@ export function buildFittings(
           name: kind.label,
           tons: towCableTons(hullTons),
           cost: towCableCost(hullTons),
+          area: `external:${system.id}`,
         }),
       );
       continue;
@@ -326,6 +341,7 @@ export function buildFittings(
           name: `${kind.label} (${tier.label})`,
           tons: kind.tons * system.quantity,
           cost: round3(tier.cost * system.quantity),
+          area: `external:${system.id}`,
         }),
       );
       continue;
@@ -335,6 +351,7 @@ export function buildFittings(
         name: kind.label,
         tons: round2(kind.tons * system.quantity),
         cost: round3(kind.cost * system.quantity),
+        area: `external:${system.id}`,
       }),
     );
   }

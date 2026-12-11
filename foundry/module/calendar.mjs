@@ -2,7 +2,7 @@ import { fuelCost } from "/systems/mgt2e/module/helpers/spacecraft/spacecraft-ut
 import { deleteFieldPatch, MODULE_ID, SYNC_OPTION } from "./constants.mjs";
 import { currentDesign, isManagedShip, isShipActor } from "./blueprint.mjs";
 import { clampFuel } from "./sync.mjs";
-import { parseFuelClockState, stepFuelClock } from "../dist/blueprint.js";
+import { commitFuelClock, advanceCalendarClock } from "./calendar-writes.mjs";
 
 const SIMPLE_CALENDAR_ID = "foundryvtt-simple-calendar-reborn";
 const SIMPLE_CALENDAR_DATE_HOOK = "simple-calendar-date-time-change";
@@ -98,16 +98,15 @@ export function processFuelForClock() {
     const allActors = [...(game.actors?.contents ?? game.actors ?? [])];
     const stowed = collectStowedShipIds(allActors);
     const ships = [];
-    const byId = new Map();
     for (const actor of allActors) {
       if (!isManagedShip(actor) || !actor.id) continue;
-      byId.set(actor.id, actor);
       const isModule = storedShipDesign(actor)?.hullType === "module";
       const maxFuel = Math.max(0, Number(actor.system?.spacecraft?.fuel?.max) || 0);
       const currentFuel = clampFuel(actor.system?.spacecraft?.fuel?.value, maxFuel);
       const weekFuel = Math.max(0, Number(fuelCost(actor)?.weekFuel) || 0);
       ships.push({
         id: actor.id,
+        actor,
         currentFuel,
         maxFuel,
         weekFuel,
@@ -115,27 +114,10 @@ export function processFuelForClock() {
       });
     }
 
-    const previous = parseFuelClockState(game.settings.get(MODULE_ID, FUEL_CLOCK_SETTING));
-    const result = stepFuelClock({
-      previous,
-      source: clock.source,
-      nowSeconds: clock.nowSeconds,
-      secondsPerDay: clock.secondsPerDay,
-      ships
-    });
-
-    if (result.stateChanged) {
-      await game.settings.set(MODULE_ID, FUEL_CLOCK_SETTING, JSON.stringify(result.state));
-    }
-
-    for (const { id, nextFuel } of result.updates) {
-      const actor = byId.get(id);
-      if (!actor || !game.actors?.get?.(id)) continue;
-      await actor.update({ "system.spacecraft.fuel.value": nextFuel }, { [SYNC_OPTION]: true });
-      const sheetRoot = actor.sheet?.element?.[0] ?? actor.sheet?.element;
-      const fuelInput = sheetRoot?.querySelector?.('[name="system.spacecraft.fuel.value"]');
-      if (fuelInput) fuelInput.value = String(nextFuel);
-    }
+    await commitFuelClock(
+      clock, ships, game.settings.get(MODULE_ID, FUEL_CLOCK_SETTING),
+      (actor) => Boolean(game.actors?.get?.(actor.id))
+    );
   }).catch((error) => {
     console.error(`${MODULE_ID} could not update weekly fuel consumption`, error);
   });
@@ -212,14 +194,16 @@ async function syncMgt2eDate(days) {
 async function applyCalendarAdvance(days) {
   const wholeDays = Math.trunc(Number(days) || 0);
   if (!(wholeDays > 0)) return;
-  const scActive = isSimpleCalendarEnabled() && typeof globalThis.SimpleCalendar?.api?.changeDate === "function";
-  if (scActive) {
-    globalThis.SimpleCalendar.api.changeDate({ day: wholeDays });
-  } else if (typeof game.time?.advance === "function") {
-    await game.time.advance(wholeDays * SECONDS_PER_DAY);
-  }
-  await syncMgt2eDate(wholeDays);
-  await processFuelForClock();
+  const advanced = await advanceCalendarClock({
+    calendarEnabled: isSimpleCalendarEnabled(),
+    calendarApi: globalThis.SimpleCalendar?.api,
+    worldTime: game.time,
+    days: wholeDays,
+    syncDate: syncMgt2eDate,
+    processFuel: processFuelForClock
+  });
+  if (!advanced) ui.notifications?.warn("The calendar did not advance. The Traveller date was left unchanged.");
+  return advanced;
 }
 
 /**

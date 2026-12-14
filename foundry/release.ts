@@ -13,10 +13,29 @@ const DIRECTORIES = ["module", "templates"];
 const repo = new URL("../", import.meta.url);
 const foundry = new URL("./", import.meta.url);
 const release = new URL("./release/", import.meta.url);
+const manifestUrl = new URL("module.json", foundry);
+
+const versionArg = Deno.args[0]?.trim() ?? "";
+if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(versionArg)) {
+  console.error("Pass a version, for example 0.1.1");
+  Deno.exit(1);
+}
+
+/** Write the release version without rearranging the rest of the manifest. */
+const manifestText = await Deno.readTextFile(manifestUrl);
+const updated = manifestText.replace(
+  /"version":\s*"[^"]*"/,
+  `"version": "${versionArg}"`,
+);
+if (updated === manifestText && !manifestText.includes(`"version": "${versionArg}"`)) {
+  console.error("module.json has no version field.");
+  Deno.exit(1);
+}
+await Deno.writeTextFile(manifestUrl, updated);
 
 await run("deno", ["task", "foundry"], fileUrl(repo));
 
-const manifest = JSON.parse(await Deno.readTextFile(new URL("module.json", foundry))) as {
+const manifest = JSON.parse(await Deno.readTextFile(manifestUrl)) as {
   id?: string;
   version?: string;
 };

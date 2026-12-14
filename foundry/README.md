@@ -23,10 +23,10 @@ deno task foundry
 That writes `foundry/dist/preact.js`, `foundry/dist/blueprint.js`, and `foundry/styles/blueprint.css`.
 
 ```sh
-deno task foundry-release
+deno task foundry-release 0.3.2
 ```
 
-That builds the module and writes two release files:
+That sets the version in `foundry/module.json`, builds the module, and writes two release files. The manifest inside the zip uses that same version.
 
 - `foundry/release/module.zip` is the add-on. Install it from Foundry’s setup screen. The archive root is the `traveller-blueprint` folder.
 - `foundry/release/module.json` is the manifest for the package listing.
